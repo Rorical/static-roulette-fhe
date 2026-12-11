@@ -101,7 +101,7 @@ export function createBridge() {
         }
         await chain.connect(false);
         // Present the requested desk independently of the pending-write journal.
-        await chain.resume(resumeMode, false);
+        await chain.resume(resumeMode, false, true);
         const generation = chain.walletGeneration;
         await navigator.locks.request(LOCK, { ifAvailable: true }, async (lock) => {
           if (!lock) {
@@ -178,7 +178,8 @@ export function createBridge() {
   }, 1_500);
 
   return {
-    connectWallet: () => run("connectWallet", (chain) => chain.resume()),
+    connectWallet: (reopenDesk = false) => run("connectWallet", (chain) =>
+      chain.resume(undefined, true, reopenDesk)),
     faucet: () => run("faucet", (chain) => chain.faucet()),
     approveOperator: (mode: "pve" | "arena", approved = true) => run("approveOperator", (chain) => {
       if (mode !== "pve" && mode !== "arena") throw new InterfaceError("ERR_INPUT");
@@ -223,6 +224,7 @@ export function createBridge() {
       if (typeof toSpeaker !== "boolean") throw new InterfaceError("ERR_INPUT");
       return chain.move("play", toSpeaker);
     }),
+    achievementAddress: () => import.meta.env.VITE_STATIC_ACHIEVEMENTS_ADDRESS ?? "",
     inviteGameId: () => inviteId,
     inviteBaseUrl: () => base.href,
     copyInvite: (id: string) => {

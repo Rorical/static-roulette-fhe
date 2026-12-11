@@ -20,7 +20,7 @@ const TRAUMA_DECAY := 1.3
 
 const PORTRAIT_CAMERA_OFFSET := Vector3(0.10, 1.09, 0.07)
 const PORTRAIT_PITCH := deg_to_rad(23.0)
-const PORTRAIT_FOV := 45.0
+const PORTRAIT_FOV := 53.0
 
 var _landscape_rest: Transform3D
 var _landscape_fov: float
@@ -108,6 +108,16 @@ func lean(offset: Vector3, seconds := 0.5) -> void:
 ## Adds to how hard the view shakes; 1 is the most it ever shakes.
 func add_trauma(amount: float) -> void:
 	_trauma = minf(_trauma + amount, 1.0)
+
+
+func reset_motion() -> void:
+	if _focus_tween:
+		_focus_tween.kill()
+	if _lean_tween:
+		_lean_tween.kill()
+	_focus_weight = 0.0
+	_lean = Vector3.ZERO
+	_trauma = 0.0
 
 
 func _restart(tween: Tween) -> Tween:

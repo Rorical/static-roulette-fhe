@@ -48,6 +48,12 @@ func glitch(seconds: float) -> void:
 	_interference.tween_method(_set_interference, 1.0, 0.0, seconds)
 
 
+func reset_glitch() -> void:
+	if _interference:
+		_interference.kill()
+	_set_interference(0.0)
+
+
 func _set_interference(strength: float) -> void:
 	for signal_material in _materials.values():
 		signal_material.set_shader_parameter(&"interference", strength)

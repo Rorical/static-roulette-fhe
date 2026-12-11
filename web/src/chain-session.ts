@@ -14,7 +14,6 @@ import { MainWallet } from "./main-wallet";
 import { OwnerAmounts } from "./owner-amounts";
 import { TransactionJournal, type OwnerIntent, type PendingTransaction } from "./transaction-journal";
 
-const CLAIM_GAS = 500_000n;
 const FUND_AMOUNT = parseEther("0.01");
 const MINIMUM_BALANCE = parseEther("0.0001");
 const OPERATOR_SECONDS = 30 * 24 * 60 * 60;
@@ -169,13 +168,15 @@ export class ChainSession {
     if (receipt?.status !== 1 && !this.superseded(player, pending)) {
       throw new InterfaceError("ERR_TX_FAILED");
     }
-    if (pending.intent === "claimAchievement") await this.loadAchievements();
+    if (pending.intent === "claimAchievement") {
+      this.emit({ type: "achievementClaimRecovered", address: player.wallet.address });
+    }
     if (this.selected(player)?.view?.status !== Status.Finished) this.updateBalance(player);
     return true;
   }
 
   private async recoverGame(player: Player, pending: PendingTransaction, receipt: TransactionReceipt | null) {
-    if (receipt?.status !== 1 || !pending.game) return;
+    if (!receipt || !pending.game || (receipt.status !== 1 && pending.intent !== "resolve")) return;
     const contract = pending.game.contract;
     const game = Object.values(player.games).find(({ address }) => address === contract);
     if (!game || this.selected(player) !== game) return;
@@ -225,7 +226,7 @@ export class ChainSession {
       game.view.pendingSeed !== pending.game.pendingSeed);
   }
 
-  async resume(mode?: Mode, progress = true): Promise<void> {
+  async resume(mode?: Mode, progress = true, reopen = false): Promise<void> {
     await this.configure();
     const player = this.player;
     if (!player) {
@@ -233,7 +234,10 @@ export class ChainSession {
       this.emit({ type: "session", funded: false, hasGame: false });
       return;
     }
+    const selected = this.selected(player);
     if (mode) this.select(player, mode);
+    // An explicit resume may come from a lobby that has cleared its copy of the desk.
+    if (reopen && selected === this.selected(player)) selected?.reopen();
     const game = await this.readSession(player);
     if (progress && this.funded(player)) await game?.progress();
   }
@@ -251,8 +255,7 @@ export class ChainSession {
     player.fundingSeed = seed;
     if (this.player !== player || !game.view?.pending || !this.funded(player)) return;
     await this.prepare();
-    await game.progress();
-    return true;
+    return game.progress();
   }
 
   private async readSession(player: Player): Promise<DuelSession | undefined> {
@@ -356,7 +359,7 @@ export class ChainSession {
     const current = await game.currentId();
     if (current !== expected || (replacementId !== undefined && replacementId !== expected) ||
         (game.view?.status === Status.Playing && replacementId !== expected)) {
-      await this.resume("pve");
+      await this.resume("pve", true, true);
       return;
     }
     if (expected !== 0n) {
@@ -365,7 +368,7 @@ export class ChainSession {
         throw new InterfaceError("ERR_CHAIN");
       }
       if (status === Status.Playing && replacementId !== expected) {
-        await this.resume("pve");
+        await this.resume("pve", true, true);
         return;
       }
     }
@@ -373,7 +376,7 @@ export class ChainSession {
     const { handle, proof } = await game.encryptStake(amount);
     // Recheck after proving the input. Another desk can commit a start during encryption.
     if (await game.currentId() !== expected) {
-      await this.resume("pve");
+      await this.resume("pve", true, true);
       return;
     }
     await this.enter(player, game, "startGame", [handle, proof, player.burner.address, expected]);
@@ -385,7 +388,7 @@ export class ChainSession {
     const current = await game.currentId();
     const view = current ? toView(await game.duel.getGame(current)) : undefined;
     if (view?.status === Status.Waiting || view?.status === Status.Playing) {
-      await this.resume("pvp");
+      await this.resume("pvp", true, true);
       return;
     }
     if (intent === "joinPrivate") {
@@ -409,7 +412,7 @@ export class ChainSession {
       if (!(error instanceof InterfaceError) || error.message !== "ERR_TX_FAILED") throw error;
       const current = await game.currentId();
       if (!current || current === game.id) throw error;
-      await this.resume(game.mode);
+      await this.resume(game.mode, true, true);
       return;
     }
     if (this.player !== player) return;
@@ -593,9 +596,8 @@ export class ChainSession {
     const player = this.owner();
     const data = await this.achievements.claimData(player.wallet.address, id, gameId, mode);
     if (this.player !== player) throw new InterfaceError("ERR_WALLET_CHANGED");
-    await player.wallet.send("claimAchievement", {
-      to: this.addresses.achievements, data, gas: toQuantity(CLAIM_GAS),
-    });
+    // Let the wallet estimate the mint against the current chain state.
+    await player.wallet.send("claimAchievement", { to: this.addresses.achievements, data });
     if (this.player !== player) throw new InterfaceError("ERR_WALLET_CHANGED");
     await this.loadAchievements();
   }

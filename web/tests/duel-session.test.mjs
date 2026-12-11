@@ -79,3 +79,79 @@ test("claim submits against the fresh block at the exact deadline", async (t) =>
   assert.deepEqual(args, [gameId]);
   assert.equal(block.hash, freshHash);
 });
+
+function settlementFixture(t, {
+  side = 0, pending = Pending.Play, deposits = ZeroHash, after, submitResult, ownerAddress = owner,
+} = {}) {
+  const view = {
+    ...expired, activeSide: side, pending, pendingSeed: cachedHash, pendingHandle: freshHash,
+    pendingDepositsOk: deposits,
+  };
+  const block = { number: 12, timestamp: 100, hash: cachedHash };
+  const submit = t.mock.fn(async () => submitResult ?? { status: 1 });
+  const emit = t.mock.fn();
+  const publicValues = t.mock.fn(async () => ({ abiEncodedClearValues: "0x00", decryptionProof: "0x01" }));
+  const session = new DuelSession(
+    "", {}, arena, arena.target, "pvp", ownerAddress, { address: ownerAddress }, { submit },
+    emit, () => {}, () => true, () => {},
+  );
+  const applyReceipt = t.mock.fn(async () => ({ view: after ?? expired, changed: true }));
+  Object.assign(session, {
+    gameId, shown: view, lastBlock: block, applyReceipt,
+    decryption: { publicValues },
+    refresh: async () => ({ view, changed: false, block }),
+  });
+  return { session, emit, submit, publicValues, applyReceipt };
+}
+
+test("the acting seat settles a play immediately", async (t) => {
+  const { session, submit, publicValues } = settlementFixture(t);
+  assert.equal(await session.progress(), true);
+  assert.deepEqual(publicValues.mock.calls[0].arguments, [[freshHash, cachedHash]]);
+  assert.equal(submit.mock.callCount(), 1);
+});
+
+test("the guest gets first chance to settle a match before the first turn", async (t) => {
+  const { session, submit, publicValues } = settlementFixture(t, {
+    pending: Pending.Start, deposits: freshHash, ownerAddress: opponent,
+  });
+  assert.equal(await session.progress(), true);
+  assert.deepEqual(publicValues.mock.calls[0].arguments, [[cachedHash, freshHash]]);
+  assert.equal(submit.mock.callCount(), 1);
+});
+
+test("the observer waits for the acting seat, then settles a still-pending commitment", async (t) => {
+  const { session, emit, submit, publicValues } = settlementFixture(t, { side: 1 });
+  assert.equal(await session.progress(), false);
+  assert.equal(publicValues.mock.callCount(), 0);
+  assert.equal(submit.mock.callCount(), 0);
+  assert.equal(emit.mock.callCount(), 0);
+
+  session.pendingObserved.since = performance.now() - 30_000;
+  assert.equal(await session.progress(), true);
+  assert.equal(submit.mock.callCount(), 1);
+});
+
+test("the fallback rechecks the pending commitment after decryption", async (t) => {
+  const { session, submit } = settlementFixture(t, { side: 1 });
+  assert.equal(await session.progress(), false);
+  session.pendingObserved.since = performance.now() - 30_000;
+  session.refresh = async () => ({ view: expired, changed: true });
+  assert.equal(await session.progress(), true);
+  assert.equal(submit.mock.callCount(), 0);
+});
+
+test("a losing resolve confirms success when the receipt block consumed its commitment", async (t) => {
+  const receipt = { status: 0 };
+  const { session, submit, applyReceipt } = settlementFixture(t, { submitResult: receipt });
+  assert.equal(await session.progress(), true);
+  assert.equal(submit.mock.callCount(), 1);
+  assert.deepEqual(applyReceipt.mock.calls[0].arguments, [receipt]);
+});
+
+test("a failed resolve still reports an error if the same commitment remains pending", async (t) => {
+  const { session } = settlementFixture(t, {
+    submitResult: { status: 0 }, after: { ...expired, pending: Pending.Play, pendingSeed: cachedHash },
+  });
+  await assert.rejects(session.progress(), { message: "ERR_TX_FAILED" });
+});

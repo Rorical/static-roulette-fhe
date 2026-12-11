@@ -23,6 +23,7 @@ export interface PendingTransaction {
   unseenSince?: number;
 }
 
+const RECEIPT_POLL = 750;
 const RECEIPT_WAIT = 90_000;
 const RPC_WAIT = 12_000;
 const DROPPED_CHECK_DELAY = 15_000;
@@ -84,7 +85,7 @@ export class TransactionJournal {
       const status = await this.inspect(pending, checkDropped);
       if (status !== undefined) return status;
       if (checkDropped) checkAt = Date.now() + DROPPED_CHECK_DELAY;
-      await pause(1_000);
+      await pause(RECEIPT_POLL);
     }
     throw new InterfaceError("ERR_TX_PENDING");
   }

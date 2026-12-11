@@ -29,6 +29,7 @@ signal command_requested(command: String, arguments: Array)
 signal desk_changed(match_info: Dictionary, desk_token: int)
 signal desk_cleared
 signal lobby_returned
+signal tutorial_requested
 
 const TIERS := [0, 10, 100, 1000]
 const PIXEL_FONT := preload("res://fonts/fusion-pixel/fusion-pixel-12px-proportional-zh_hans.otf.woff2")
@@ -41,6 +42,9 @@ var _session := LobbySession.new()
 var _chips_delivered := false
 var _stake_text := "0"
 var _tier := 0
+var _bridge_busy := false
+var _wait_stage := ""
+var _saved_drill := false
 
 @onready var _console: LobbyConsole = $Console
 @onready var _stake_receipt: Label = $StakeReceipt
@@ -69,7 +73,37 @@ func _notification(what: int) -> void:
 
 func open_lobby(invite_game_id := "") -> void:
 	_session.open_lobby(invite_game_id)
+	refresh_tutorial()
+
+
+func refresh_tutorial() -> void:
+	_saved_drill = TutorialRoom.has_resume()
 	_render()
+
+
+func has_wallet_request() -> bool:
+	return not _session.wallet_request.is_empty()
+
+
+func desk_blocked() -> bool:
+	return _session.page != Page.DUEL or has_wallet_request() \
+		or not _session.error.is_empty() or not _session.recovery_error.is_empty()
+
+
+func set_bridge_status(busy: bool, stage: String) -> void:
+	if _bridge_busy == busy and _wait_stage == stage:
+		return
+	_bridge_busy = busy
+	_wait_stage = stage
+	_render()
+
+
+func request_desk_command(command: String, arguments: Array) -> void:
+	_request(command, arguments)
+
+
+func _locked() -> bool:
+	return _bridge_busy or not _session.pending.is_empty()
 
 
 func current_desk_token() -> int:
@@ -102,7 +136,7 @@ func _on_desk_cleared() -> void:
 
 
 func _sync_after_cancel(token: int) -> void:
-	if token == current_desk_token() and _session.pending.is_empty():
+	if token == current_desk_token() and not _locked():
 		_request("resume", ["pvp"])
 
 
@@ -116,8 +150,10 @@ func _render() -> void:
 	_console.visible = (
 		_session.page != Page.DUEL or _session.needs_funds or not _session.wallet_request.is_empty()
 		or not _session.recovery_error.is_empty() or not _session.error.is_empty()
+		or not _wait_stage.is_empty() or _desk_read_only() or _session.pve_progress_pending
 	)
-	_stake_receipt.visible = _session.page == Page.DUEL and _session.active_match.get("mode") == "pve"
+	_stake_receipt.visible = not _console.visible and _session.page == Page.DUEL \
+		and _session.active_match.get("mode") == "pve"
 	_stake_receipt.text = _stake_readout() if _stake_receipt.visible else ""
 	if _stake_receipt.visible:
 		_fit_console()
@@ -132,16 +168,20 @@ func _render() -> void:
 	match _session.page:
 		Page.MODES:
 			_console.readout("LOBBY_CHANNEL")
-			var locked := not _session.pending.is_empty()
-			_console.key("LOBBY_ENTITY", _select.bind(Page.ENTITY), false, locked)
-			_console.key("LOBBY_RANKED", _select.bind(Page.RANKED), false, locked)
-			_console.key("LOBBY_PRIVATE", _select.bind(Page.PRIVATE), false, locked)
+			var locked := _locked()
+			_console.key("LOBBY_ENTITY", _select.bind(Page.ENTITY))
+			_console.key("LOBBY_RANKED", _select.bind(Page.RANKED))
+			_console.key("LOBBY_PRIVATE", _select.bind(Page.PRIVATE))
+			_console.utility("LOBBY_RESUME", _resume_desk, locked or has_wallet_request())
+			_console.utility("LOBBY_DRILL_RESUME" if _saved_drill else "LOBBY_DRILL", tutorial_requested.emit, false)
 		Page.ENTITY, Page.RANKED, Page.PRIVATE:
 			_render_stake()
 		Page.INVITE:
 			_render_invite()
 		Page.LINE:
 			_render_line()
+		Page.DUEL:
+			_render_desk_status()
 		Page.RESULT:
 			_render_result()
 	_render_recovery()
@@ -154,6 +194,23 @@ func _render() -> void:
 	_fit_console.call_deferred()
 
 
+func _desk_read_only() -> bool:
+	return _session.page == Page.DUEL and not _session.active_match.get("sessionReady", false) \
+		and not _session.active_match.get("terminal", false)
+
+
+func _render_desk_status() -> void:
+	if not _wait_stage.is_empty():
+		var key: String = {"deck": "WAIT_DECK", "fund": "WAIT_FUND", "entity": "WAIT_ENTITY"}.get(_wait_stage, "WAIT_DECK")
+		_console.readout(key)
+	elif _desk_read_only():
+		_console.readout("LOBBY_RECEIVE_ONLY")
+	elif _session.pve_progress_pending:
+		_console.readout("WAIT_ENTITY" if _session.recovery_error.is_empty() else "LOBBY_ENTITY")
+	if not _locked() and not has_wallet_request():
+		_console.key("LOBBY_RETURN", _return_to_lobby)
+
+
 func _render_stake() -> void:
 	var title := "LOBBY_ENTITY" if _session.page == Page.ENTITY else "LOBBY_RANKED"
 	if _session.page == Page.PRIVATE:
@@ -164,9 +221,9 @@ func _render_stake() -> void:
 	else:
 		for index in TIERS.size():
 			_console.tier_key(str(TIERS[index]), index == _tier, _choose_tier.bind(index))
-	_console.key("LOBBY_BACK", _select.bind(Page.MODES), false, not _session.pending.is_empty())
+	_console.key("LOBBY_BACK", _select.bind(Page.MODES))
 	if _session.page == Page.PRIVATE:
-		_console.key("LOBBY_JOIN", _select.bind(Page.INVITE), false, not _session.pending.is_empty())
+		_console.key("LOBBY_JOIN", _select.bind(Page.INVITE))
 	match _session.page:
 		Page.ENTITY:
 			_action("LOBBY_START", "startPve")
@@ -180,7 +237,7 @@ func _render_stake() -> void:
 func _render_invite() -> void:
 	_console.readout("LOBBY_PRIVATE", "LOBBY_GAME_ID")
 	_console.invite_input(_session.invite_id, _edit_invite)
-	_console.key("LOBBY_BACK", _select.bind(Page.PRIVATE), false, not _session.pending.is_empty())
+	_console.key("LOBBY_BACK", _select.bind(Page.PRIVATE))
 	_action("LOBBY_JOIN", "joinPrivate")
 	_update_start_key()
 
@@ -197,7 +254,7 @@ func _render_line() -> void:
 	if _session.queue.private and ringing:
 		_console.key("LOBBY_COPY", _copy_invite, true, _session.copy_pending())
 	var cancel := _request.bind("cancelQueue", [_session.queue.gameId])
-	_console.key("LOBBY_HANG_UP", cancel, false, not ringing or not _session.pending.is_empty())
+	_console.key("LOBBY_HANG_UP", cancel, false, not ringing or _locked() or has_wallet_request())
 
 
 func _render_result() -> void:
@@ -207,9 +264,9 @@ func _render_result() -> void:
 	_console.amount(amount)
 	if _session.active_match.mode == "pve":
 		_console.amount_receipt(_stake_readout())
-	_console.key("LOBBY_RETURN", _return_to_lobby)
+	_console.key("LOBBY_RETURN", _return_to_lobby, false, _locked())
 	if _session.payout == null or (_session.active_match.mode == "pve" and _session.accepted_stake == null):
-		_console.key("LOBBY_REVEAL", _request.bind("revealBalance"), true, not _session.pending.is_empty())
+		_console.key("LOBBY_REVEAL", _request.bind("revealBalance"), true, _locked() or has_wallet_request())
 	if _session.payout == null and props:
 		props.reset_chips()
 	if _session.won and _session.payout != null and str(_session.payout) != "0" and not _chips_delivered:
@@ -234,7 +291,7 @@ func _approved() -> bool:
 
 
 func _action(caption: String, command: String) -> void:
-	if not _session.pending.is_empty():
+	if _locked() or has_wallet_request():
 		_console.action("LOBBY_SENDING", Callable(), true)
 	elif not _session.wallet.get("connected", false):
 		_console.action("LOBBY_CONNECT", _request.bind("connectWallet"))
@@ -247,7 +304,7 @@ func _action(caption: String, command: String) -> void:
 
 
 func _request(command: String, arguments: Array = []) -> void:
-	if not _session.pending.is_empty():
+	if _locked() or (has_wallet_request() and command not in ["resume", "recoverWalletRequest"]):
 		return
 	if command == "cancelQueue" and (_session.queue.get("gameId") != arguments[0] or _session.queue.status != "waiting"):
 		return
@@ -265,6 +322,18 @@ func _request(command: String, arguments: Array = []) -> void:
 	_session.begin_request(command, arguments)
 	_render()
 	command_requested.emit(command, arguments)
+
+
+func _resume_desk() -> void:
+	if _session.wallet.get("connected", false):
+		_request("resume")
+	else:
+		_request("connectWallet", [true])
+
+
+func _sync_desk() -> void:
+	var mode: String = _session.active_match.get("mode", "")
+	_request("resume", [] if mode.is_empty() else [mode])
 
 
 func _edit_stake(value: String) -> void:
@@ -290,7 +359,7 @@ func _edit_invite(value: String) -> void:
 
 
 func _update_start_key() -> void:
-	if not _session.pending.is_empty() or not _session.wallet.get("connected", false) or not _approved() or not _session.wallet.get("sessionFunded", false):
+	if _locked() or has_wallet_request() or not _session.wallet.get("connected", false) or not _approved() or not _session.wallet.get("sessionFunded", false):
 		return
 	var valid := _micro_stake(_stake_text) >= 0 if _session.page == Page.ENTITY else LobbySession.valid_game_id(_session.invite_id)
 	_console.set_action_disabled(not valid)
@@ -313,7 +382,7 @@ func _copy_invite() -> void:
 
 
 func _render_recovery() -> void:
-	var locked := not _session.pending.is_empty()
+	var locked := _locked()
 	if not _session.wallet_request.is_empty():
 		if _session.wallet_request.canIdentify and not _session.wallet_request.providerOutstanding:
 			_console.recovery(_session.tx_hash, _edit_hash)
@@ -321,14 +390,16 @@ func _render_recovery() -> void:
 		else:
 			_console.amount_receipt("ERR_WALLET_PENDING")
 	if _session.needs_funds and _session.wallet.get("connected", false) and _session.page in [Page.MODES, Page.LINE, Page.DUEL, Page.RESULT]:
-		_console.utility("LOBBY_FUND", _request.bind("fund"), locked)
-	if not _session.recovery_error.is_empty() or _session.error == "ERR_WALLET_PENDING" or not _session.wallet_request.is_empty():
-		_console.utility("LOBBY_SYNC", _request.bind("resume"), locked)
+		_console.utility("LOBBY_FUND", _request.bind("fund"), locked or has_wallet_request())
+	if _session.pve_progress_pending or not _session.recovery_error.is_empty() \
+		or _session.error == "ERR_WALLET_PENDING" or has_wallet_request() \
+		or (_session.page == Page.DUEL and not _session.error.is_empty()):
+		_console.utility("LOBBY_SYNC", _sync_desk, locked)
 
 
 func _edit_hash(value: String) -> void:
 	_session.tx_hash = value.strip_edges()
-	_console.set_utility_disabled(not _valid_hash() or not _session.pending.is_empty())
+	_console.set_utility_disabled(not _valid_hash() or _locked())
 
 
 func _valid_hash() -> bool:

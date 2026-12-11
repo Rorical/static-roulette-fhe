@@ -1,5 +1,6 @@
 import type { Wallet } from "ethers";
 import { InterfaceError, pause, withDeadline } from "./deadline";
+import { timed } from "./timing";
 import type { Handle, Operations } from "./decryption-worker";
 
 class RelayerError extends Error {
@@ -14,7 +15,7 @@ export class Decryption {
   private disposed = false;
   private session?: { signature: string; expires: number };
   private readonly known = new Map<string, bigint | boolean | string>();
-  private readonly published = new Map<string, Operations["public"]["output"]>();
+  private readonly published = new Map<string, Promise<Operations["public"]["output"]>>();
 
   private privateQueue: Promise<unknown> = Promise.resolve();
 
@@ -34,14 +35,18 @@ export class Decryption {
     return (await this.publicValues([handle])).clearValues[handle];
   }
 
-  async publicValues(handles: Handle[]): Promise<Operations["public"]["output"]> {
+  publicValues(handles: Handle[]): Promise<Operations["public"]["output"]> {
     const key = handles.join(",");
     const cached = this.published.get(key);
     if (cached) return cached;
-    await this.aclAddress();
-    const result = await retryDecryption(() => this.call("public", handles));
-    this.published.set(key, result);
-    return result;
+    const request = this.aclAddress().then(() => timed("decrypt.total",
+      retryDecryption(() => timed("decrypt.attempt", this.call("public", handles))),
+    )).catch((error: unknown) => {
+      if (this.published.get(key) === request) this.published.delete(key);
+      throw error;
+    });
+    this.published.set(key, request);
+    return request;
   }
 
   async encryptStake(contract: string, owner: string, amount: bigint) {
@@ -55,7 +60,7 @@ export class Decryption {
 
   aclAddress(): Promise<string> {
     if (this.disposed) return Promise.reject(new InterfaceError("ERR_RELAYER"));
-    return this.initialization ??= this.initialize().catch(() => {
+    return this.initialization ??= timed("sdk.initialize", this.initialize()).catch(() => {
       this.initialization = undefined;
       throw new InterfaceError("ERR_RELAYER");
     });

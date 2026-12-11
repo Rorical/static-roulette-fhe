@@ -491,6 +491,17 @@ msgstr "退出演练"
 msgid "TUT_DRILL_NOTE"
 msgstr "演练指令"
 
+msgid "LOBBY_RESUME"
+msgstr "继续对局"
+
+msgid "LOBBY_DRILL"
+msgstr "开始演练"
+
+msgid "LOBBY_DRILL_RESUME"
+msgstr "继续演练"
+
+msgid "LOBBY_RECEIVE_ONLY"
+msgstr "仅接收"
 # achievements
 msgid "ACHIEVEMENTS_ARCHIVE"
 msgstr "磁带档案"
@@ -599,3 +610,6 @@ msgstr "常驻监听员"
 
 msgid "ACHIEVEMENT_REGULAR_CONDITION"
 msgstr "完成 10 局游戏。"
+
+msgid "ACHIEVEMENTS_UNLOCKED"
+msgstr "磁带已解锁"

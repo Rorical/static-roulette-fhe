@@ -32,6 +32,7 @@ const EYE_SINK := 0.45
 var eyes: Array[UnnamableEye] = []
 
 var _resting_scale: Vector3
+var _recoil: Tween
 
 @onready var _tentacles: MeshInstance3D = $Tentacles
 @onready var _eye_parent: Node3D = $Eyes
@@ -78,10 +79,21 @@ func flinch() -> void:
 	else:
 		for eye in eyes:
 			eye.wince()
-	var tween := create_tween()
-	tween.tween_property(self, "scale", _resting_scale * 0.86, 0.08)
-	tween.tween_property(self, "scale", _resting_scale * 1.04, 0.18)
-	tween.tween_property(self, "scale", _resting_scale, 0.4)
+	if _recoil:
+		_recoil.kill()
+	_recoil = create_tween()
+	_recoil.tween_property(self, "scale", _resting_scale * 0.86, 0.08)
+	_recoil.tween_property(self, "scale", _resting_scale * 1.04, 0.18)
+	_recoil.tween_property(self, "scale", _resting_scale, 0.4)
+
+
+func reset_reaction() -> void:
+	if _recoil:
+		_recoil.kill()
+	scale = _resting_scale
+	_remote.reset_glitch()
+	for eye in eyes:
+		eye.release_stare()
 
 
 ## Fixes every eye on its target, for when it turns something on the player.

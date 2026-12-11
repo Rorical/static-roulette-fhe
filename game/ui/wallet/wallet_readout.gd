@@ -70,6 +70,7 @@ func _ready() -> void:
 	_fund = _add_key(bottom, "BOARD_FUND", "fund")
 	for key: Button in [_approve_pve, _approve_arena, _fund]:
 		key.add_theme_font_size_override("font_size", 16)
+		key.add_theme_color_override("font_disabled_color", Color("#c7a776"))
 	_refresh()
 
 
@@ -105,6 +106,8 @@ func complete_command(command: String, message_key := "") -> void:
 
 
 func set_blocked(blocked: bool) -> void:
+	if _blocked == blocked:
+		return
 	_blocked = blocked
 	_refresh()
 

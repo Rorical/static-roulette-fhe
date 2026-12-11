@@ -47,7 +47,7 @@ func _run() -> void:
 			test_count += 1
 			var test_case: RefCounted = script.new()
 			var errors_before := error_counter.count
-			test_case.call(method_name)
+			await test_case.call(method_name)
 			var failures: PackedStringArray = test_case.failures
 			if error_counter.count > errors_before:
 				failures.append("raised a script error")

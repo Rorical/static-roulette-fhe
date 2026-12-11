@@ -2,7 +2,6 @@ class_name TutorialRoom
 extends Node
 ## Standalone practice room. Its instance never starts the normal director.
 
-const ROOM := preload("res://room/monitoring_room.tscn")
 const MANUAL := preload("res://props/manual/field_manual.tscn")
 const Run := preload("res://ui/tutorial/tutorial_run.gd")
 const Checkpoint := preload("res://ui/tutorial/tutorial_checkpoint.gd")
@@ -50,7 +49,13 @@ func _ready() -> void:
 	var saved := Checkpoint.load_next()
 	_run = Run.new(saved if _is_checkpoint(saved) else 0)
 	Checkpoint.save_next(_run.lesson_index)
-	var room := ROOM.instantiate()
+	var room_scene: PackedScene = load("res://room/monitoring_room.tscn")
+	var room := room_scene.instantiate()
+	room.set_script(null)
+	room.get_node("Instruments/WagerLobby").free()
+	room.get_node("Instruments/TapeArchive").free()
+	room.get_node("World/Viewport/LobbyProps").hide()
+	room.get_node("World/Viewport/RoomTerminal").hide()
 	room.get_node("DuelDirector").free()
 	var world := room.get_node("World/Viewport")
 	_camera = world.get_node("Camera")

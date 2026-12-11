@@ -14,6 +14,9 @@ func _ready() -> void:
 	TranslationServer.set_locale(options.get("locale", "en"))
 	var room := ROOM.instantiate()
 	# Use the room's actual set, lighting and filter without starting a duel.
+	room.set_script(null)
+	room.get_node("Instruments/WagerLobby").free()
+	room.get_node("Instruments/TapeArchive").free()
 	room.get_node("DuelDirector").free()
 	room.get_node("DuelSounds").free()
 	add_child(room)

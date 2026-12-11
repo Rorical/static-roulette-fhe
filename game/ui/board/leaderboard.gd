@@ -72,8 +72,8 @@ func _ready() -> void:
 	_body.add_child(_table)
 
 	var nav := HBoxContainer.new()
-	_previous = Face.button("‹", INK, 47)
-	_next = Face.button("›", INK, 47)
+	_previous = Face.button("<", INK, 47)
+	_next = Face.button(">", INK, 47)
 	_page_label = Face.label("", DIM, 17, HORIZONTAL_ALIGNMENT_CENTER)
 	_page_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for key: Button in [_previous, _next]:

@@ -21,6 +21,7 @@ var _unlock_hints: Dictionary[int, Dictionary] = {}
 var _selected := 1
 var _wallet_generation := 0
 var _claim_pending := 0
+var _claim_blocked := false
 var _failed_claim := 0
 var _open := false
 var _has_snapshot := false
@@ -138,7 +139,7 @@ func wallet_generation() -> int:
 
 
 ## Forward decoded packets from the existing bridge poller.
-func receive_bridge_message(message: Dictionary, generation := -1) -> void:
+func receive_bridge_message(message: Dictionary, generation := -1, announce_unlock := true) -> void:
 	if generation != -1 and generation != _wallet_generation:
 		return
 	match message.get("type"):
@@ -150,7 +151,7 @@ func receive_bridge_message(message: Dictionary, generation := -1) -> void:
 				_verify_claim = false
 			_refresh()
 		"achievementUnlockable":
-			_show_unlock(message)
+			_show_unlock(message, announce_unlock)
 		"idle", "error":
 			match message.get("command"):
 				"claimAchievement":
@@ -160,6 +161,12 @@ func receive_bridge_message(message: Dictionary, generation := -1) -> void:
 						_loading = false
 						_load_failed = true
 						_refresh()
+
+
+func set_claim_blocked(blocked: bool) -> void:
+	if _claim_blocked != blocked:
+		_claim_blocked = blocked
+		_refresh()
 
 
 func _notification(what: int) -> void:
@@ -219,20 +226,27 @@ func _apply_snapshot(items: Array) -> void:
 	_items = snapshot
 
 
-func _show_unlock(message: Dictionary) -> void:
+func _show_unlock(message: Dictionary, announce: bool) -> void:
 	var id := int(message.id)
 	if not CATALOG.ENTRIES.has(id):
 		return
 	var item: Dictionary = _items.get(id, {})
 	if item.get("owned", false):
 		return
+	_unlock_hints[id] = message
+	_items[id] = _with_unlock(item, message)
+	if announce:
+		_announce_unlock(id)
+	else:
+		_refresh()
+
+
+func _announce_unlock(id: int) -> void:
 	if not _announced.has(id):
 		_announced[id] = true
 		_rack.signal_unlock(id)
 		if not _open:
 			_selected = id
-	_unlock_hints[id] = message
-	_items[id] = _with_unlock(item, message)
 	_refresh()
 
 
@@ -287,6 +301,7 @@ func _refresh() -> void:
 	_controls.update_display(
 		_open, _selected, _items, owned_count if _has_snapshot else -1, status, action,
 		_loading or (_claim_pending != 0 and action != "ACHIEVEMENTS_EXPLORER")
+		or (_claim_blocked and action in ["ACHIEVEMENTS_CLAIM", "ACHIEVEMENTS_RETRY"])
 	)
 
 
@@ -326,7 +341,7 @@ func _activate() -> void:
 	if not link.is_empty():
 		OS.shell_open(link)
 		return
-	if _claim_pending != 0 or not _can_claim(_selected):
+	if _claim_blocked or _claim_pending != 0 or not _can_claim(_selected):
 		return
 	_claim_pending = _selected
 	_failed_claim = 0

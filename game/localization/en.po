@@ -491,6 +491,17 @@ msgstr "Exit drill"
 msgid "TUT_DRILL_NOTE"
 msgstr "Drill instructions"
 
+msgid "LOBBY_RESUME"
+msgstr "Resume Desk"
+
+msgid "LOBBY_DRILL"
+msgstr "Start Drill"
+
+msgid "LOBBY_DRILL_RESUME"
+msgstr "Resume Drill"
+
+msgid "LOBBY_RECEIVE_ONLY"
+msgstr "Receive Only"
 # achievements
 msgid "ACHIEVEMENTS_ARCHIVE"
 msgstr "Tape archive"
@@ -599,3 +610,6 @@ msgstr "Regular"
 
 msgid "ACHIEVEMENT_REGULAR_CONDITION"
 msgstr "Finish 10 games."
+
+msgid "ACHIEVEMENTS_UNLOCKED"
+msgstr "Tape Unlocked"
