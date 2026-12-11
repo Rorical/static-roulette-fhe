@@ -89,7 +89,7 @@ abstract contract StaticRouletteGame is StaticRouletteRules {
             _applyOutcome(gameId, game, outcome, rolls);
         }
         _afterAction(gameId, game);
-        if (state.roundNumber == round) _afterResolve(gameId, game);
+        _afterResolve(gameId, game, rolls, round);
     }
 
     /// @notice Read the commitment and ordered decrypt handles for a game.
@@ -146,7 +146,7 @@ abstract contract StaticRouletteGame is StaticRouletteRules {
         _startRound(gameId, game, rolls);
     }
 
-    function _applyOutcome(uint256 gameId, Game storage game, uint8 outcome, Rolls memory rolls) private {
+    function _applyOutcome(uint256 gameId, Game storage game, uint8 outcome, Rolls memory rolls) internal virtual {
         uint8 decision = outcome >> 2;
         if (decision < SPEAKER) {
             Item item = Item(decision);
@@ -213,7 +213,7 @@ abstract contract StaticRouletteGame is StaticRouletteRules {
         // Timed games refresh their deadline here.
     }
 
-    function _afterResolve(uint256, Game storage) internal virtual {
+    function _afterResolve(uint256, Game storage, Rolls memory, uint32) internal virtual {
         // Games with an entity may commit its next action here.
     }
 

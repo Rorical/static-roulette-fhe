@@ -215,17 +215,23 @@ describe("StaticRoulette rules", function () {
   it("starts overload at two sanity and redeals with at least half contaminated, without drawing earplugs", async function () {
     const { roulette } = await deployHarness();
     const id = await configure(roulette, [true], { sanity: [5, 3] });
-    await play(roulette, id, true);
+    const receipt = await play(roulette, id, true);
     const game = await roulette.getGame(id);
     expect(game.overloaded).to.equal(true);
     expect(game.roundNumber).to.equal(2n);
     expect(game.contaminatedCount * 2n >= game.tapeCount).to.equal(true);
     expect(game.contaminatedCount < game.tapeCount).to.equal(true);
-    expect(game.items[0].length).to.be.oneOf([2, 3]);
-    expect(game.items[1]).to.have.length(game.items[0].length);
-    expect([...game.items[0], ...game.items[1]]).not.to.include(7n);
+    const events = receipt.logs.map((log) => roulette.interface.parseLog(log));
+    const afterDeal = events.slice(events.findIndex((event) => event?.name === "RoundStarted") + 1);
+    const firstItemUse = afterDeal.findIndex((event) => event?.name === "ItemUsed");
+    const dealEvents = firstItemUse < 0 ? afterDeal : afterDeal.slice(0, firstItemUse);
+    const roundDraws = dealEvents.flatMap((event) => (event?.name === "ItemDrawn" ? [event.args] : []));
+    const playerDraws = roundDraws.filter((draw) => draw.side === 0n);
+    expect(playerDraws.length).to.be.oneOf([2, 3]);
+    expect(roundDraws).to.have.length(playerDraws.length * 2);
+    expect(roundDraws.map((draw) => draw.item)).not.to.include(BigInt(Item.Earplugs));
     expect(game.activeSide).to.equal(1n);
-    expect(game.pending).to.equal(0n);
+    expect(game.pending).to.be.oneOf([Pending.Item, Pending.Entity]);
   });
 
   it("redeals on the same turn after white-noise headphones with a full inventory", async function () {
@@ -307,6 +313,7 @@ describe("StaticRoulette rules", function () {
   it("locks each public draw until verification and expands the first deal deterministically", async function () {
     const { roulette, player, outsider } = await deployHarness();
     await approveGame(await roulette.chips(), await roulette.getAddress(), player);
+    await setFixtureRolls(roulette, 1n, [2], ([firstSide]) => firstSide === 0);
     await confirmed(startPve(roulette, player, outsider.address));
     const id = await roulette.currentGameOf(player.address);
     const committed = await roulette.getGame(id);

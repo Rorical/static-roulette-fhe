@@ -32,16 +32,15 @@ describe("StaticRoulette PvE cycles", function () {
     }
     expect(moves).to.be.greaterThan(48);
     expect(transactions).to.equal(moves + cycles + advances);
-    console.table({
-      PvE: {
-        games: 48,
-        moves,
-        cycles,
-        transactions,
-        advances,
-        cyclesPerMove: cycles / moves,
-        txsPerMove: transactions / moves,
-      },
+    // Recorded with this harness on 4740f04, before the PvE scheduling change.
+    // The public seed schedule is fixed. The mock coprocessor samples each hidden tape order.
+    const baseline = { moves: 304, cycles: 779, transactions: 1156, advances: 73 };
+    const row = (sample: typeof baseline) => ({
+      games: 48,
+      ...sample,
+      cyclesPerMove: sample.cycles / sample.moves,
+      txsPerMove: sample.transactions / sample.moves,
     });
+    console.table({ before: row(baseline), after: row({ moves, cycles, transactions, advances }) });
   });
 });

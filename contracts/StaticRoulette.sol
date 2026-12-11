@@ -69,7 +69,7 @@ contract StaticRoulette is StaticRouletteEntity, StaticRouletteEscrow {
         Game storage game = _playingGame(gameId);
         if (game.state.pending != Pending.NONE) revert OutcomeAlreadyPending();
         if (game.state.activeSide != 1) revert WrongTurn();
-        _actEntity(gameId, game);
+        _actEntity(gameId, game, Rolls(0, 0), false, game.state.roundNumber);
     }
 
     function _escrowStake(uint256 gameId, euint64 requested) private {
@@ -94,7 +94,12 @@ contract StaticRoulette is StaticRouletteEntity, StaticRouletteEscrow {
         if (state.status == Status.FINISHED) _settleStake(gameId, state.owner[0], state.winner == 0);
     }
 
-    function _afterResolve(uint256 gameId, Game storage game) internal override {
-        _actEntity(gameId, game);
+    function _afterResolve(
+        uint256 gameId,
+        Game storage game,
+        Rolls memory rolls,
+        uint32 previousRound
+    ) internal override {
+        _actEntity(gameId, game, rolls, true, previousRound);
     }
 }
