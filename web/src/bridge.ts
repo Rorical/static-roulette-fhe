@@ -29,6 +29,7 @@ export function createBridge() {
   let commandRunning = false;
   let background: Promise<void> | undefined;
   let walletChanged = false;
+  let nextLeaderboardRequest = 0;
   const emit = (message: object) => messages.push(JSON.stringify(message));
   const base = new URL(import.meta.env.BASE_URL, location.href);
   base.search = "";
@@ -41,7 +42,7 @@ export function createBridge() {
       inviteId = gameReference(invite).toString();
       emit({ type: "invite", gameId: inviteId });
     } catch {
-      emit({ type: "error", command: "invite", message: "ERR_INPUT", needsFunds: false });
+      emit({ type: "error", command: "invite", message: "ERR_INPUT", needsFunds: false, requestId: null });
     }
   }
 
@@ -59,7 +60,7 @@ export function createBridge() {
     return session;
   }
 
-  function report(command: string, error: unknown): void {
+  function report(command: string, error: unknown, requestId: number | null = null): void {
     const needsFunds = error instanceof InterfaceError && error.message === "ERR_FUNDS";
     if (needsFunds) session?.requireTopUp();
     const code = (error as { code?: string | number } | null)?.code;
@@ -73,7 +74,7 @@ export function createBridge() {
         (error instanceof Error ? error.name : "UnknownError"));
     }
     if (message === "ERR_WALLET_PENDING") session?.publishWalletRequest();
-    emit({ type: "error", command, message, needsFunds });
+    emit({ type: "error", command, message, needsFunds, requestId });
   }
 
   function run(command: string, execute: (chain: ChainSession) => Promise<void> | void, resumeMode?: Mode): void {
@@ -141,7 +142,16 @@ export function createBridge() {
 
   const onWalletChange = () => {
     // Keep completions already queued for the UI while dropping the previous owner's data.
-    const completions = messages.filter((packet) => ["error", "idle", "invite", "inviteCopied"].includes(JSON.parse(packet).type));
+    const completions = messages.flatMap((packet) => {
+      const message = JSON.parse(packet);
+      if (message.type === "leaderboard") {
+        return [JSON.stringify({
+          type: "error", command: "loadLeaderboard", message: "ERR_WALLET_CHANGED",
+          needsFunds: false, requestId: message.requestId,
+        })];
+      }
+      return ["error", "idle", "invite", "inviteCopied"].includes(message.type) ? [packet] : [];
+    });
     messages.splice(0, messages.length, ...completions);
     session?.invalidateWallet();
     walletChanged = true;
@@ -152,6 +162,7 @@ export function createBridge() {
 
   window.setInterval(() => {
     const chain = session;
+    chain?.retryRolls();
     if (!chain || commandRunning || background || (!walletChanged && !chain.observing)) return;
     background = navigator.locks?.request(LOCK, { ifAvailable: true }, async (lock) => {
       if (!lock) return;
@@ -182,12 +193,13 @@ export function createBridge() {
     joinPrivate: (id: string) => run("joinPrivate", (chain) => chain.arenaEntry("joinPrivate", decimal(id, MAX_GAME_ID, 1n))),
     claimTimeout: (id: string) => run("claimTimeout", (chain) => chain.claimTimeout(gameReference(id))),
     loadLeaderboard: (offset: number, limit: number, mode: Mode = "pvp") => {
+      const requestId = ++nextLeaderboardRequest;
       void (async () => {
         if (mode !== "pve" && mode !== "pvp") throw new InterfaceError("ERR_INPUT");
         const max = BigInt(Number.MAX_SAFE_INTEGER);
-        await getSession().loadLeaderboard(Number(decimal(offset, max)), Number(decimal(limit, max)), mode);
-        emit({ type: "idle", command: "loadLeaderboard" });
-      })().catch((error: unknown) => report("loadLeaderboard", error));
+        await getSession().loadLeaderboard(Number(decimal(offset, max)), Number(decimal(limit, max)), mode, requestId);
+      })().catch((error: unknown) => report("loadLeaderboard", error, requestId));
+      return requestId;
     },
     resume: (mode?: Mode) => run("resume", () => {}, mode),
     recoverWalletRequest: (id: string, hash: string) => run("recoverWalletRequest", (chain) => {
