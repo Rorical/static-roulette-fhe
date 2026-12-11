@@ -1,5 +1,5 @@
-import { Contract, ZeroAddress, ZeroHash, isError, type Block, type JsonRpcProvider, type Log, type TransactionReceipt, type Wallet } from "ethers";
-import { BurnerTransactions } from "./burner-transactions";
+import { Contract, ZeroAddress, ZeroHash, getBigInt, getNumber, isError, type Block, type JsonRpcProvider, type Log, type TransactionReceipt, type Wallet } from "ethers";
+import { BurnerTransactions, type FeeBlock } from "./burner-transactions";
 import { Pending, Status, pendingHandles, rollPurposes, toView, type GameView, type Mode, type TapeKnowledge } from "./contract";
 import { Decryption } from "./decryption";
 import { InterfaceError, withDeadline } from "./deadline";
@@ -134,9 +134,19 @@ export class DuelSession {
 
   async claimTimeout(gameId: bigint): Promise<void> {
     if (this.mode !== "pvp" || !this.gameId || gameId !== this.gameId) return;
-    const { view, block } = await this.refresh();
-    if (view.status !== Status.Playing || view.activeSide === this.seat || view.pending || !view.deadline || view.deadline > block.timestamp) return;
-    await this.settle("claimTimeout", [this.gameId], block);
+    // Bypass the display cache and pin the game read to the timestamp's block.
+    const header: { hash: string; timestamp: string; baseFeePerGas: string } | null =
+      await this.provider.send("eth_getBlockByNumber", ["latest", false]);
+    if (!header?.hash) throw new InterfaceError("ERR_CHAIN");
+    const data = this.duel.interface.encodeFunctionData("getGame", [gameId]);
+    const result: string = await this.provider.send("eth_call", [
+      { to: this.address, data }, { blockHash: header.hash, requireCanonical: true },
+    ]);
+    const view = toView(this.duel.interface.decodeFunctionResult("getGame", result)[0]);
+    const seat = view.owner.indexOf(this.owner);
+    if (gameId !== this.gameId || seat === -1 || view.status !== Status.Playing || view.activeSide !== 1 - seat ||
+        view.pending || !view.deadline || view.deadline > getNumber(header.timestamp)) return;
+    await this.settle("claimTimeout", [gameId], { hash: header.hash, baseFeePerGas: getBigInt(header.baseFeePerGas) });
   }
 
   async progress(initial = this.shown): Promise<void> {
@@ -163,7 +173,7 @@ export class DuelSession {
   }
 
   private submit(
-    intent: Parameters<BurnerTransactions["submit"]>[1], args: unknown[], gas: bigint, block: Block,
+    intent: Parameters<BurnerTransactions["submit"]>[1], args: unknown[], gas: bigint, block: FeeBlock,
   ) {
     if (!this.isConnected()) throw new InterfaceError("ERR_NO_WALLET");
     return this.transactions.submit(this.duel, intent, args, gas, block, {
@@ -172,7 +182,7 @@ export class DuelSession {
   }
 
   private async settle(
-    method: "resolve" | "advanceEntity" | "claimTimeout", args: unknown[], block: Block,
+    method: "resolve" | "advanceEntity" | "claimTimeout", args: unknown[], block: FeeBlock,
   ): Promise<GameView> {
     let receipt: TransactionReceipt | null = null;
     try {

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "test": "node --test tests/*.test.mjs",
     "preview": "vite preview",
     "export:game": "mkdir -p public/game && godot --headless --path ../game --export-release Web ../web/public/game/static-roulette.html && rm -f public/game/static-roulette.html"
   },

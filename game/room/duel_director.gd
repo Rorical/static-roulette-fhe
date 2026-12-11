@@ -262,7 +262,8 @@ func receive_chain_message(message: Dictionary) -> void:
 
 
 func _is_session_message(message: Dictionary) -> bool:
-	return message.type in ["wallet", "session", "idle", "error"]
+	return message.type in ["wallet", "session", "idle", "error"] \
+		or (message.type == "waiting" and message.command == "startPve")
 
 
 func _process(_delta: float) -> void:
@@ -323,6 +324,8 @@ func _apply_chain_wait(message: Dictionary) -> void:
 	var command: String = message.command
 	if command == "settle":
 		_settling = true
+	elif command == "startPve" and _pending_command.is_empty():
+		_pending_command = command
 	elif command.is_empty() or command != _pending_command:
 		return
 	rematch_button.disabled = true

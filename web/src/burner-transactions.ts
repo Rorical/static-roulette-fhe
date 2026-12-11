@@ -4,6 +4,8 @@ import { SEPOLIA_ID } from "./contract";
 import { InterfaceError } from "./deadline";
 import { definitelyRejected, insufficientFunds, isNonceError, TransactionJournal, type BurnerIntent, type PendingTransaction } from "./transaction-journal";
 
+export type FeeBlock = Pick<Block, "hash" | "baseFeePerGas">;
+
 export class BurnerTransactions {
   private nonce?: number;
   private fees?: {
@@ -23,7 +25,7 @@ export class BurnerTransactions {
   }
 
   async submit(
-    duel: Contract, intent: BurnerIntent, args: unknown[], gasLimit: bigint, block: Block,
+    duel: Contract, intent: BurnerIntent, args: unknown[], gasLimit: bigint, block: FeeBlock,
     game: NonNullable<PendingTransaction["game"]>,
   ): Promise<TransactionReceipt | null> {
     const [request, nonce, fees] = await Promise.all([
@@ -59,7 +61,7 @@ export class BurnerTransactions {
     return receipt;
   }
 
-  private async feesFor(block: Block) {
+  private async feesFor(block: FeeBlock) {
     if (this.fees?.blockHash === block.hash) return this.fees;
     if (block.baseFeePerGas === null) throw new InterfaceError("ERR_CHAIN");
     const maxPriorityFeePerGas = await this.provider.send("eth_maxPriorityFeePerGas", [])

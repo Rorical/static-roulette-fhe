@@ -2,7 +2,7 @@ extends SceneTree
 ## Seat-one room fixture using the same message queue as the web bridge.
 ## Run with --script res://tests/pvp_room_mock.gd, optionally followed by
 ## -- --scenario=timeout --locale=zh_CN --capture=/path/to/room.png.
-## --verify exercises pending, event replay, and a subsequent timeout claim.
+## --verify exercises pending, event replay, timeout claims and lobby starts.
 
 const ROOM := preload("res://room/monitoring_room.tscn")
 const GAME_ID := "7"
@@ -241,6 +241,49 @@ func _verify_timeout() -> void:
 		_fail("cutoff remained enabled after the verdict")
 		return
 	print("PvP room fixture passed")
+	await _verify_lobby_start()
+
+
+func _verify_lobby_start() -> void:
+	_send({"type": "waiting", "command": "startPve", "stage": "deck"})
+	_send({"type": "deskReset"})
+	_send({
+		"type": "match", "gameId": GAME_ID, "mode": "pve", "seat": 0,
+		"opponent": null, "tier": null, "sessionReady": true, "terminal": false,
+	})
+	var view := _view.duplicate(true)
+	view.status = 1
+	view.winner = 2
+	view.activeSide = 1
+	view.pending = 2
+	var state := {
+		"type": "state", "gameId": GAME_ID, "mode": "pve", "chainTime": _chain_time,
+		"view": view.duplicate(true), "events": [], "knowledge": [], "spent": [],
+	}
+	_send(state)
+	_send({"type": "waiting", "command": "settle", "stage": "entity"})
+	await create_timer(4.2).timeout
+	if _director._desk_has_input:
+		_fail("PvE accepted moves during lobby start settlement")
+		return
+
+	view.activeSide = 0
+	view.pending = 0
+	state.view = view
+	state.spent = null
+	_send(state)
+	_send({"type": "idle", "command": "loadLeaderboard"})
+	await create_timer(0.5).timeout
+	if _director._desk_has_input:
+		_fail("an unrelated lobby completion enabled moves before startPve finished")
+		return
+
+	_send({"type": "idle", "command": "startPve"})
+	await create_timer(0.5).timeout
+	if not _director._desk_has_input or _director._chain_is_busy():
+		_fail("lobby start completion left the settled player's moves locked")
+		return
+	print("PvE lobby start fixture passed")
 	_exit_fixture(0)
 
 
