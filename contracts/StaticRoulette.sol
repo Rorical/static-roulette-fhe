@@ -1,142 +1,95 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {FHE, ebool} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, euint8, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {StaticRouletteEntity} from "./StaticRouletteEntity.sol";
+import {StaticRouletteEscrow} from "./StaticRouletteEscrow.sol";
 
 /// @title Static Roulette
 /// @author Static Roulette contributors
 /// @notice A one-player tape duel against an entity whose decisions use encrypted tape state.
-contract StaticRoulette is StaticRouletteEntity {
-    uint256 internal _gameCount;
-    mapping(uint256 gameId => Game game) internal _games;
-    /// @notice ID of the player's latest game, or zero before their first game.
-    mapping(address player => uint256 gameId) public currentGameOf;
+contract StaticRoulette is StaticRouletteEntity, StaticRouletteEscrow {
+    /// @notice Maximum deposit in CHIP base units.
+    uint64 public constant MAX_STAKE = 1_000 * 10 ** 6;
 
-    error DirectCallerRequired();
-    error GameNotPlaying();
-    error WrongTurn();
-    error OutcomeAlreadyPending();
-    error NoOutcomePending();
+    euint64 private _reservedPayout;
 
-    modifier directCaller() {
-        // A wrapper could revert unfavorable public rolls after reading their effects.
-        if (msg.sender != tx.origin || msg.sender.code.length != 0) revert DirectCallerRequired();
-        _;
-    }
+    /// @notice A live duel was abandoned and its stake kept by the house.
+    /// @param gameId The abandoned game.
+    event GameAbandoned(uint256 indexed gameId);
 
-    /// @notice Start a duel and abandon any live game belonging to the caller.
-    /// @return gameId The newly dealt game.
-    function startGame() external directCaller returns (uint256 gameId) {
-        GameView storage previous = _games[currentGameOf[msg.sender]].state;
+    /// @notice Set the economy contracts.
+    /// @param chipsAddress The CHIP token.
+    /// @param leaderboardAddress The leaderboard.
+    constructor(
+        address chipsAddress,
+        address leaderboardAddress
+    ) StaticRouletteEscrow(chipsAddress, leaderboardAddress) {}
+
+    /// @notice Commit a duel and abandon any live game belonging to the caller.
+    /// @param stake The requested encrypted stake in CHIP base units.
+    /// @param inputProof The stake input proof for this contract and main wallet.
+    /// @param session The key authorized to play and read private tapes.
+    /// @return gameId The newly committed game.
+    function startGame(
+        externalEuint64 stake,
+        bytes calldata inputProof,
+        address session
+    ) external returns (uint256 gameId) {
+        if (LEADERBOARD.pveWriter() != address(this)) revert InvalidLeaderboardWriter();
+
+        uint256 previousId = currentGameOf[msg.sender];
+        GameView storage previous = _games[previousId].state;
         if (previous.status == Status.PLAYING) {
             previous.status = Status.ABANDONED;
             _clearPending(previous);
+            emit GameAbandoned(previousId);
+            _settleStake(previousId, msg.sender, false);
         }
 
         gameId = ++_gameCount;
         currentGameOf[msg.sender] = gameId;
-        Game storage game = _games[gameId];
-        GameView storage state = game.state;
-        state.player = msg.sender;
+        GameView storage state = _games[gameId].state;
+        _setSeat(state, 0, msg.sender, session);
         state.status = Status.PLAYING;
         state.winner = NO_WINNER;
-        state.sanity = [MAX_SANITY, MAX_SANITY];
-        state.activeSide = _roll(gameId, game, 2);
-        emit GameStarted(gameId, msg.sender, state.activeSide);
-        _startRound(gameId, game);
-    }
-
-    /// @notice Use an item from the player's inventory.
-    /// @param gameId The active game.
-    /// @param item The item type to consume.
-    function useItem(uint256 gameId, Item item) external directCaller {
-        Game storage game = _playerTurn(gameId);
-        _useItem(gameId, game, item, _itemIndex(game.state, item));
-    }
-
-    /// @notice Commit the current tape to a target and publish its encrypted outcome.
-    /// @param gameId The active game.
-    /// @param toSpeaker True to target the opponent, false to use headphones.
-    function play(uint256 gameId, bool toSpeaker) external directCaller {
-        Game storage game = _playerTurn(gameId);
-        game.state.pendingToSpeaker = toSpeaker;
-        _publish(gameId, game.state, Pending.PLAY, _playOutcome(game, toSpeaker));
-    }
-
-    /// @notice Verify and settle the current pending action and continue the entity turn if applicable.
-    /// @param gameId The active game.
-    /// @param outcome The decrypted action byte for the current pending handle.
-    /// @param proof The relayer's KMS proof for that handle and value.
-    function resolve(uint256 gameId, uint8 outcome, bytes calldata proof) external directCaller {
-        Game storage game = _playingGame(gameId);
-        GameView storage state = game.state;
-        if (state.pending == Pending.NONE) revert NoOutcomePending();
-
-        bytes32[] memory handles = new bytes32[](1);
-        handles[0] = state.pendingHandle;
-        FHE.checkSignatures(handles, abi.encode(outcome), proof);
-
-        uint32 round = state.roundNumber;
-        _clearPending(state);
-        uint8 decision = outcome >> 2;
-        if (decision < SPEAKER) {
-            Item item = Item(decision);
-            _useItem(gameId, game, item, _itemIndex(state, item));
-        } else {
-            _applyPlay(gameId, game, decision == SPEAKER, (outcome & 1) != 0, (outcome & 2) != 0);
-        }
-        if (state.roundNumber == round) _actEntity(gameId, game);
+        _escrowStake(gameId, FHE.fromExternal(stake, inputProof));
+        emit GameCreated(gameId, msg.sender, session);
+        _publish(gameId, state, Pending.START, euint8.wrap(0));
     }
 
     /// @notice Progress an entity turn with no outcome pending.
     /// @param gameId The active game.
-    function advanceEntity(uint256 gameId) external directCaller {
+    function advanceEntity(uint256 gameId) external {
         Game storage game = _playingGame(gameId);
-        if (game.state.activeSide != 1) revert WrongTurn();
         if (game.state.pending != Pending.NONE) revert OutcomeAlreadyPending();
+        if (game.state.activeSide != 1) revert WrongTurn();
         _actEntity(gameId, game);
     }
 
-    /// @notice Read the public state needed to reconstruct the current duel.
-    /// @param gameId The game to read.
-    /// @return viewState The current public game state.
-    function getGame(uint256 gameId) external view returns (GameView memory viewState) {
-        viewState = _games[gameId].state;
-        if (viewState.status == Status.NONE) viewState.winner = NO_WINNER;
+    function _escrowStake(uint256 gameId, euint64 requested) private {
+        // The incoming deposit covers half of the new liability. Existing
+        // reservations and the house half must fit within the current balance.
+        euint64 available = FHE.sub(CHIPS.confidentialBalanceOf(address(this)), _reservedPayout);
+        euint64 amount = FHE.min(FHE.min(requested, MAX_STAKE), available);
+        euint64 actual = _deposit(gameId, 0, msg.sender, amount);
+        _reservedPayout = FHE.allowThis(FHE.add(_reservedPayout, FHE.add(actual, actual)));
     }
 
-    /// @notice Read original-position ciphertext handles for the current round.
-    /// @param gameId The game to read.
-    /// @return contaminated Handles for the current kind of each tape.
-    /// @return overwritten Handles for the persistent overwrite result, or zero at unused positions.
-    function tapeHandles(
-        uint256 gameId
-    ) external view returns (bytes32[] memory contaminated, bytes32[] memory overwritten) {
-        Game storage game = _games[gameId];
-        uint8 count = game.state.tapeCount;
-        contaminated = new bytes32[](count);
-        overwritten = new bytes32[](count);
-        for (uint8 position; position < count; ++position) {
-            contaminated[position] = ebool.unwrap(game.tapes[position].contaminated);
-            overwritten[position] = ebool.unwrap(game.tapes[position].overwritten);
-        }
+    function _settleStake(uint256 gameId, address owner, bool won) private {
+        euint64 stake = _escrows[gameId].stakes[0];
+        euint64 liability = FHE.add(stake, stake);
+        _reservedPayout = FHE.allowThis(FHE.sub(_reservedPayout, liability));
+        if (won) _payWinner(gameId, owner, liability);
+        LEADERBOARD.recordPve(owner, won);
     }
 
-    function _playingGame(uint256 gameId) private view returns (Game storage game) {
-        game = _games[gameId];
-        if (game.state.status != Status.PLAYING) revert GameNotPlaying();
+    function _afterAction(uint256 gameId, Game storage game) internal override {
+        GameView storage state = game.state;
+        if (state.status == Status.FINISHED) _settleStake(gameId, state.owner[0], state.winner == 0);
     }
 
-    function _playerTurn(uint256 gameId) private view returns (Game storage game) {
-        game = _playingGame(gameId);
-        if (game.state.activeSide != 0 || game.state.player != msg.sender) revert WrongTurn();
-        if (game.state.pending != Pending.NONE) revert OutcomeAlreadyPending();
-    }
-
-    function _clearPending(GameView storage state) private {
-        state.pending = Pending.NONE;
-        state.pendingHandle = bytes32(0);
-        state.pendingToSpeaker = false;
+    function _afterResolve(uint256 gameId, Game storage game) internal override {
+        _actEntity(gameId, game);
     }
 }

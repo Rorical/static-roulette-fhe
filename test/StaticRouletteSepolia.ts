@@ -14,10 +14,10 @@ describe("StaticRoulette Sepolia", function () {
     const metrics = process.env.STATIC_ROULETTE_METRICS;
     if (metrics) writeFileSync(metrics, JSON.stringify({ address: deployment.address }) + "\n");
 
-    // A mined block can deal more tapes than the block used for gas estimation.
+    // Leave headroom for an eight-tape deal and its FHE operations.
     const result = await playFullGame(
       roulette,
-      player.address,
+      player,
       (sample) => {
         if (metrics) appendFileSync(metrics, JSON.stringify(sample) + "\n");
       },

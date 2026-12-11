@@ -1,8 +1,8 @@
 import { expect } from "chai";
-import { ethers, fhevm } from "hardhat";
+import { deployments, ethers, fhevm } from "hardhat";
 
-import { confirmed, decryptOutcome, Item, playFullGame } from "./duel-client";
-import { configure, deployHarness, expectDenied, play, resolve, setFixtureRolls } from "./duel-fixture";
+import { approveGame, confirmed, decryptPending, Item, Pending, playFullGame, startPve } from "./duel-client";
+import { configure, deployHarness, expandSeed, expectDenied, play, resolve, setFixtureRolls } from "./duel-fixture";
 
 describe("StaticRoulette rules", function () {
   before(function () {
@@ -36,6 +36,11 @@ describe("StaticRoulette rules", function () {
     expect(await fhevm.userDecryptEbool(contaminated[0], address, player)).to.equal(true);
 
     await confirmed(roulette.useItem(id, Item.Monitor));
+    const pending = await roulette.getGame(id);
+    expect(pending.pending).to.equal(Pending.Item);
+    expect(pending.items[0]).to.deep.equal([1n, 0n]);
+    expect(pending.knownMask[0]).to.equal(1n);
+    await resolve(roulette, id);
     const game = await roulette.getGame(id);
     expect(game.knownMask[1]).to.equal(0n);
     expect([7n, 11n, 13n]).to.include(game.knownMask[0]);
@@ -65,8 +70,10 @@ describe("StaticRoulette rules", function () {
   it("replaces a monitor when there are no unread future tapes", async function () {
     const { roulette } = await deployHarness();
     const id = await configure(roulette, [true, false], { items: [[Item.Monitor, Item.Monitor], []] });
-    await expect(roulette.useItem(id, Item.Monitor)).to.emit(roulette, "TapesLearned").withArgs(id, 0, 2);
-    await expect(roulette.useItem(id, Item.Monitor)).to.emit(roulette, "ItemDrawn");
+    await confirmed(roulette.useItem(id, Item.Monitor));
+    await expect(resolve(roulette, id)).to.emit(roulette, "TapesLearned").withArgs(id, 0, 2);
+    await confirmed(roulette.useItem(id, Item.Monitor));
+    await expect(resolve(roulette, id)).to.emit(roulette, "ItemDrawn");
     const game = await roulette.getGame(id);
     expect(game.knownMask).to.deep.equal([2n, 0n]);
     expect(game.items[0]).to.have.length(1);
@@ -76,7 +83,8 @@ describe("StaticRoulette rules", function () {
     const { roulette } = await deployHarness();
     const id = await configure(roulette, [true], { items: [[Item.Degausser], []] });
     const handle = (await roulette.tapeHandles(id)).contaminated[0];
-    await expect(roulette.useItem(id, Item.Degausser)).to.emit(roulette, "TapeEjected").withArgs(id, 0, handle);
+    await confirmed(roulette.useItem(id, Item.Degausser));
+    await expect(resolve(roulette, id)).to.emit(roulette, "TapeEjected").withArgs(id, 0, handle);
     expect(await fhevm.publicDecryptEbool(handle)).to.equal(true);
     const game = await roulette.getGame(id);
     expect(game.roundNumber).to.equal(2n);
@@ -154,7 +162,7 @@ describe("StaticRoulette rules", function () {
     await confirmed(roulette.useItem(id, Item.Jammer));
     await expect(roulette.useItem(id, Item.Jammer)).to.be.revertedWithCustomError(roulette, "ItemUnavailable");
     await play(roulette, id, true);
-    expect(await decryptOutcome((await roulette.getGame(id)).pendingHandle)).to.have.property("value", 36n);
+    expect(await decryptPending(roulette, id)).to.have.property("value", 36n);
     await resolve(roulette, id);
     const kept = await roulette.getGame(id);
     expect(kept.jammed[1]).to.equal(true);
@@ -173,7 +181,8 @@ describe("StaticRoulette rules", function () {
         [Item.Grapple, Item.Earplugs, Item.Grapple],
       ],
     });
-    await expect(roulette.useItem(id, Item.Grapple)).to.emit(roulette, "ItemDestroyed").withArgs(id, 1, Item.Earplugs);
+    await confirmed(roulette.useItem(id, Item.Grapple));
+    await expect(resolve(roulette, id)).to.emit(roulette, "ItemDestroyed").withArgs(id, 1, Item.Earplugs);
     expect((await roulette.getGame(id)).items[1]).to.deep.equal([5n, 5n]);
     await expect(roulette.useItem(id, Item.Grapple)).to.be.revertedWithCustomError(roulette, "ItemUnavailable");
   });
@@ -183,8 +192,9 @@ describe("StaticRoulette rules", function () {
     const id = await configure(roulette, [true, false], {
       items: [[Item.Grapple], [Item.Amp, Item.Grapple, Item.Jammer, Item.Amp]],
     });
-    await setFixtureRolls(id, 3, 1, ([target]) => target === 2);
-    await expect(roulette.useItem(id, Item.Grapple)).to.emit(roulette, "ItemDestroyed").withArgs(id, 1, Item.Amp);
+    await setFixtureRolls(roulette, id, [3], ([target]) => target === 2);
+    await confirmed(roulette.useItem(id, Item.Grapple));
+    await expect(resolve(roulette, id)).to.emit(roulette, "ItemDestroyed").withArgs(id, 1, Item.Amp);
     expect((await roulette.getGame(id)).items[1]).to.deep.equal([5n, 4n, 6n]);
   });
 
@@ -243,54 +253,106 @@ describe("StaticRoulette rules", function () {
     const id = await configure(roulette, [false, true, true]);
     await expect(roulette.connect(outsider).play(id, true)).to.be.revertedWithCustomError(roulette, "WrongTurn");
     await confirmed(roulette.play(id, false));
-    const first = await decryptOutcome((await roulette.getGame(id)).pendingHandle);
-    await expect(roulette.resolve(id, first.value ^ 1n, first.proof)).to.be.reverted;
+    const first = await decryptPending(roulette, id);
+    await expect(
+      roulette.resolve(
+        id,
+        ethers.AbiCoder.defaultAbiCoder().encode(["uint8", "uint64"], [37, first.seed]),
+        first.proof,
+      ),
+    ).to.be.reverted;
     await expect(roulette.play(id, false)).to.be.revertedWithCustomError(roulette, "OutcomeAlreadyPending");
-    await confirmed(roulette.connect(outsider).resolve(id, first.value, first.proof));
-    await expect(roulette.resolve(id, first.value, first.proof)).to.be.revertedWithCustomError(
+    await confirmed(roulette.connect(outsider).resolve(id, first.cleartexts, first.proof));
+    await expect(roulette.resolve(id, first.cleartexts, first.proof)).to.be.revertedWithCustomError(
       roulette,
       "NoOutcomePending",
     );
 
     await confirmed(roulette.play(id, true));
-    const second = await decryptOutcome((await roulette.getGame(id)).pendingHandle);
-    await expect(roulette.resolve(id, second.value, first.proof)).to.be.reverted;
-    await confirmed(roulette.startGame());
+    const second = await decryptPending(roulette, id);
+    await expect(roulette.resolve(id, second.cleartexts, first.proof)).to.be.reverted;
+    await approveGame(await roulette.chips(), await roulette.getAddress(), player);
+    await confirmed(startPve(roulette, player, player.address));
     expect(await roulette.currentGameOf(player.address)).to.be.greaterThan(id);
     expect((await roulette.getGame(id)).status).to.equal(3n);
-    await expect(roulette.resolve(id, second.value, second.proof)).to.be.revertedWithCustomError(
+    await expect(roulette.resolve(id, second.cleartexts, second.proof)).to.be.revertedWithCustomError(
       roulette,
       "GameNotPlaying",
     );
   });
 
-  it("rejects replay of a proof when the next tape produces the same outcome byte", async function () {
+  it("rejects replay of a proof when the next commitment has identical cleartexts", async function () {
     const { roulette } = await deployHarness();
     const id = await configure(roulette, [false, false, true]);
 
+    await confirmed(roulette.setNextSeed(42));
     await confirmed(roulette.play(id, false));
     const firstHandle = (await roulette.getGame(id)).pendingHandle;
-    const first = await decryptOutcome(firstHandle);
+    const first = await decryptPending(roulette, id);
     expect(first.value).to.equal(36n);
-    await confirmed(roulette.resolve(id, first.value, first.proof));
+    await confirmed(roulette.resolve(id, first.cleartexts, first.proof));
 
+    await confirmed(roulette.setNextSeed(42));
     await confirmed(roulette.play(id, false));
     const secondHandle = (await roulette.getGame(id)).pendingHandle;
     expect(secondHandle).not.to.equal(firstHandle);
-    const second = await decryptOutcome(secondHandle);
-    expect(second.value).to.equal(first.value);
-    await expect(roulette.resolve(id, second.value, first.proof)).to.be.reverted;
+    const second = await decryptPending(roulette, id);
+    expect(second.cleartexts).to.equal(first.cleartexts);
+    await expect(roulette.resolve(id, second.cleartexts, first.proof)).to.be.reverted;
     expect((await roulette.getGame(id)).head).to.equal(1n);
-    await confirmed(roulette.resolve(id, second.value, second.proof));
+    await confirmed(roulette.resolve(id, second.cleartexts, second.proof));
     expect((await roulette.getGame(id)).head).to.equal(2n);
   });
 
+  it("locks each public draw until verification and expands the first deal deterministically", async function () {
+    const { roulette, player, outsider } = await deployHarness();
+    await approveGame(await roulette.chips(), await roulette.getAddress(), player);
+    await confirmed(startPve(roulette, player, outsider.address));
+    const id = await roulette.currentGameOf(player.address);
+    const committed = await roulette.getGame(id);
+    expect(committed.pending).to.equal(Pending.Start);
+    expect(committed.roundNumber).to.equal(0n);
+    expect(committed.tapeCount).to.equal(0n);
+    expect(committed.items).to.deep.equal([[], []]);
+    await expect(roulette.connect(outsider).play(id, true)).to.be.revertedWithCustomError(
+      roulette,
+      "OutcomeAlreadyPending",
+    );
+
+    const reveal = await decryptPending(roulette, id);
+    const forged = ethers.AbiCoder.defaultAbiCoder().encode(["uint64"], [reveal.seed ^ 1n]);
+    await expect(roulette.resolve(id, forged, reveal.proof)).to.be.reverted;
+    expect(await roulette.getGame(id)).to.deep.equal(committed);
+    await expect(roulette.connect(outsider).resolve(id, reveal.cleartexts, reveal.proof))
+      .to.emit(roulette, "SeedRevealed")
+      .withArgs(id, Pending.Start, reveal.seed);
+
+    const [firstSide, countOffset] = expandSeed(reveal.seed, id, [2, 6]);
+    const count = 3 + countOffset;
+    const [, , contaminatedOffset, ...items] = expandSeed(reveal.seed, id, [2, 6, count - 1, 8, 8, 8, 8]);
+    const dealt = await roulette.getGame(id);
+    expect(dealt.activeSide).to.equal(BigInt(firstSide));
+    expect(dealt.tapeCount).to.equal(BigInt(count));
+    expect(dealt.contaminatedCount).to.equal(BigInt(1 + contaminatedOffset));
+    expect(dealt.items.flat()).to.deep.equal(items.map(BigInt));
+    await expect(roulette.resolve(id, reveal.cleartexts, reveal.proof)).to.be.revertedWithCustomError(
+      roulette,
+      "NoOutcomePending",
+    );
+  });
+
   it("plays the deployed interface to a winner using the client loop", async function () {
-    const [player] = await ethers.getSigners();
-    const roulette = await ethers.deployContract("StaticRoulette");
-    await roulette.waitForDeployment();
+    const [player, session] = await ethers.getSigners();
+    await deployments.fixture(["Games"], { keepExistingDeployments: true });
+    const pve = await deployments.get("StaticRoulette");
+    const roulette = await ethers.getContractAt("StaticRoulette", pve.address);
+    const chips = await ethers.getContractAt("StaticChips", await roulette.chips());
+    const leaderboard = await ethers.getContractAt("StaticLeaderboard", await roulette.leaderboard());
+    expect(await chips.houseRecipient()).to.equal(pve.address);
+    expect(await leaderboard.pveWriter()).to.equal(pve.address);
+    expect(await leaderboard.pvpWriter()).to.equal((await deployments.get("StaticRouletteArena")).address);
     const actions: string[] = [];
-    await playFullGame(roulette, player.address, ({ action }) => actions.push(action));
+    await playFullGame(roulette, player, ({ action }) => actions.push(action), undefined, session);
     expect(actions).to.include("resolve");
   });
 });

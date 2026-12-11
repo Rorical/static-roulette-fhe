@@ -2,21 +2,26 @@
 pragma solidity ^0.8.24;
 
 import {FHE, ebool, euint8} from "@fhevm/solidity/lib/FHE.sol";
-import {StaticRouletteRules} from "./StaticRouletteRules.sol";
+import {StaticRouletteGame} from "./StaticRouletteGame.sol";
 
 /// @title Static Roulette entity
 /// @author Static Roulette contributors
 /// @notice Chooses entity actions from its known tapes and the encrypted mix of unknown tapes.
-abstract contract StaticRouletteEntity is StaticRouletteRules {
+abstract contract StaticRouletteEntity is StaticRouletteGame {
     function _actEntity(uint256 gameId, Game storage game) internal {
         GameView storage state = game.state;
         uint32 round = state.roundNumber;
-        // A monitor with no unread tapes can redraw itself. Limit gas even when no tape is spent.
+        // Immediate items shrink the inventory. Random items stop the batch at commitment.
         for (uint8 step; step < 8; ++step) {
             if (state.activeSide != 1 || state.winner != NO_WINNER || state.roundNumber != round) return;
             (Item item, uint256 index) = _publicItem(state);
             if (index != ITEM_SLOTS) {
-                _useItem(gameId, game, item, index);
+                if (_randomItem(item)) {
+                    state.pendingItem = item;
+                    _publish(gameId, state, Pending.ITEM, euint8.wrap(0));
+                    return;
+                }
+                _useItem(gameId, game, item, index, Rolls(0, 0));
                 continue;
             }
             _publish(gameId, state, Pending.ENTITY, _entityOutcome(game));
@@ -85,28 +90,5 @@ abstract contract StaticRouletteEntity is StaticRouletteRules {
             ++unknown;
         }
         return (FHE.eq(count, unknown), FHE.ge(count, (unknown + 1) / 2));
-    }
-
-    function _playOutcome(Game storage game, bool toSpeaker) internal returns (euint8) {
-        GameView storage state = game.state;
-        Tape storage tape = game.tapes[state.head];
-        uint8 decision = (toSpeaker ? SPEAKER : HEADPHONES) << 2;
-        if (!(state.amplified && toSpeaker)) {
-            return FHE.add(FHE.asEuint8(tape.contaminated), decision);
-        }
-
-        if ((state.overwriteUsed & _bit(state.head)) == 0) {
-            return FHE.select(tape.contaminated, FHE.asEuint8(decision | 3), FHE.asEuint8(decision));
-        }
-
-        // An overwritten position is always contaminated. Only actual changes prevent doubling.
-        return FHE.select(tape.overwritten, FHE.asEuint8(decision | 1), FHE.asEuint8(decision | 3));
-    }
-
-    function _publish(uint256 gameId, GameView storage state, Pending pending, euint8 outcome) internal {
-        FHE.makePubliclyDecryptable(outcome);
-        state.pending = pending;
-        state.pendingHandle = euint8.unwrap(outcome);
-        emit OutcomePending(gameId, state.activeSide, state.pendingHandle);
     }
 }
