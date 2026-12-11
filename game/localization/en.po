@@ -237,7 +237,7 @@ msgid "TUT_REF_SEALED"
 msgstr "The tape order is hidden.\nIn online play, both sides can see who checked which tapes. The readings themselves are private.\nOnce a tape is played or ejected, its type is public. An overwrite also makes the tape’s new type public."
 
 msgid "TUT_REF_SCOPE"
-msgstr "Checks the loaded tape. Both sides can see the check. Only the operator can read its result."
+msgstr "The scope lets you read the loaded tape’s type. Both sides can see you check it. If your opponent already checked that tape with the listening log, they can still read its type."
 
 msgid "TUT_REF_LOG"
 msgstr "Randomly checks up to two tapes farther down the queue whose types you don’t know. The readings are private. In online play, the positions checked are public. If there’s nothing to check, draw an item if you have room."
@@ -246,7 +246,7 @@ msgid "TUT_REF_DEGAUSS"
 msgstr "Ejects the loaded tape and draws one item if your tray has room. Both sides see the ejected tape’s type. Ejecting the last tape starts a new round."
 
 msgid "TUT_REF_OVERWRITE"
-msgstr "Contaminates the loaded tape. Both sides see its new type. The first operator gets a private reading showing whether the tape changed type."
+msgstr "Contaminates the loaded tape. Both sides see the new label. In the tutorial and online matches, the first person to overwrite a tape gets a private reading showing whether its type changed. A regular offline duel shows only the contaminated label."
 
 msgid "TUT_REF_JAMMER"
 msgstr "Disables the opponent’s items until they pass the turn. They can still play tapes. A white-noise tape in the headphones keeps the turn and the jam. Both sides can see the jam."
