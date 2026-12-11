@@ -53,8 +53,8 @@ func display(line: String) -> void:
 	_fit()
 
 
-func offer_return() -> void:
-	_leave.text = "TUT_RETURN"
+func offer_return(has_lobby: bool) -> void:
+	_leave.text = "TUT_RETURN" if has_lobby else "TUT_EXIT"
 
 
 func _fit() -> void:

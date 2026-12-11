@@ -21,6 +21,8 @@ const RUBBER := Color("#e2cfa3")
 const PAPER := Color("#ddc792")
 
 var _page := 0
+var _drill_note := ""
+var _rows := VBoxContainer.new()
 var _paper := PanelContainer.new()
 var _margin := StyleBoxFlat.new()
 var _stamp := Label.new()
@@ -51,25 +53,24 @@ func _ready() -> void:
 	_paper.add_theme_stylebox_override("panel", _margin)
 	placement.add_child(_paper)
 
-	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation", 13)
-	_paper.add_child(rows)
+	_paper.add_child(_rows)
 	var header := HBoxContainer.new()
-	rows.add_child(header)
+	_rows.add_child(header)
 	_stamp.text = "TUT_MANUAL_TITLE"
 	_stamp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_stamp)
 	_folio.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	header.add_child(_folio)
-	rows.add_child(HSeparator.new())
-	rows.add_child(_title)
+	_rows.add_child(HSeparator.new())
+	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rows.add_child(_title)
 	_entry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_entry.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rows.add_child(_entry)
+	_rows.add_child(_entry)
 	var navigation := HBoxContainer.new()
 	navigation.alignment = BoxContainer.ALIGNMENT_CENTER
 	navigation.add_theme_constant_override("separation", 12)
-	rows.add_child(navigation)
+	_rows.add_child(navigation)
 	for label: Label in [_stamp, _title, _entry, _folio]:
 		label.add_theme_color_override("font_color", INK)
 	_button(_previous, "TUT_MANUAL_PREV", navigation, _turn_page.bind(-1))
@@ -81,6 +82,13 @@ func _ready() -> void:
 
 	get_window().size_changed.connect(_fit)
 	_fit()
+	_display_page()
+
+
+func set_drill_note(line: String) -> void:
+	if _drill_note.is_empty() and not line.is_empty():
+		_page = -1
+	_drill_note = line
 	_display_page()
 
 
@@ -133,6 +141,7 @@ func _fit() -> void:
 	_paper.custom_minimum_size = Vector2(minf(canvas.x - 2.0 * margin, 500.0 * units), 330.0 * units)
 	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
 		_margin.set_content_margin(side, margin)
+	_rows.add_theme_constant_override("separation", roundi(12.0 * units))
 	_title.add_theme_font_size_override("font_size", roundi(28.0 * units))
 	_entry.add_theme_font_size_override("font_size", roundi(20.0 * units))
 	for label: Label in [_stamp, _folio]:
@@ -143,7 +152,7 @@ func _fit() -> void:
 
 
 func _turn_page(offset: int) -> void:
-	var new_page := clampi(_page + offset, 0, REFERENCE.size() - 1)
+	var new_page := clampi(_page + offset, _first_page(), REFERENCE.size() - 1)
 	if _page == new_page:
 		return
 	_page = new_page
@@ -151,9 +160,14 @@ func _turn_page(offset: int) -> void:
 	_flip.play(0.3)
 
 
+func _first_page() -> int:
+	return 0 if _drill_note.is_empty() else -1
+
+
 func _display_page() -> void:
-	_title.text = REFERENCE[_page][0]
-	_entry.text = REFERENCE[_page][1]
+	_title.text = "TUT_DRILL_NOTE" if _page == -1 else REFERENCE[_page][0]
+	_entry.text = _drill_note if _page == -1 else REFERENCE[_page][1]
+	_folio.visible = _page >= 0
 	_folio.text = "%02d / %02d" % [_page + 1, REFERENCE.size()]
-	_previous.disabled = _page == 0
+	_previous.disabled = _page == _first_page()
 	_next.disabled = _page == REFERENCE.size() - 1

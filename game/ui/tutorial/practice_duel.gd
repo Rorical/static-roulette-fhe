@@ -49,6 +49,13 @@ func _draw_item(side_index: int) -> void:
 	_supply(side_index, Item.Type.JAMMER)
 
 
+func _overwrite_current_tape() -> void:
+	super()
+	# The exercise lets the player compare their private stamp with the public label.
+	if active_side == Desk.PLAYER_SIDE:
+		tapes[0].overwrite_known = true
+
+
 func _supply(side_index: int, item: Item.Type) -> void:
 	var items := sides[side_index].items
 	if items.size() < ITEM_SLOTS:

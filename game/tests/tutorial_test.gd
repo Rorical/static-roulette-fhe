@@ -41,6 +41,9 @@ func test_every_lesson_resolves_with_the_local_duel_rules() -> void:
 
 
 func test_confidential_readings_turn_retention_and_overload() -> void:
+	var opening := Run.new()
+	check(opening.announces_counts(), "opening announces the first load")
+	check_equal(opening.counts(), [2, 2], "opening counts match the first load")
 	var turn := _lesson("TUT_KEEP_TURN").duel
 	check_equal(turn.active_side, Desk.PLAYER_SIDE, "white noise preserves turn in headphones")
 	check_equal(turn.sides[0].sanity, 4, "white noise did not hurt")
@@ -53,6 +56,10 @@ func test_confidential_readings_turn_retention_and_overload() -> void:
 	check_equal(overwritten.kind, Tape.Kind.CONTAMINATED, "overwrite converts white noise")
 	check_equal(overwritten.known_to, [true, true], "new tape type is public")
 	check(overwritten.was_overwritten, "overwritten tape cannot be amplified")
+	check_equal(Cassette.marking_of(overwritten, true), Cassette.Marking.REWRITTEN,
+		"player sees the private overwrite stamp")
+	check_equal(Cassette.marking_of(overwritten), Cassette.Marking.CONTAMINATED,
+		"spent tray shows only the final type")
 	check(_lesson("TUT_JAMMED_PLAY").duel.sides[1].is_jammed, "jammed entity cannot use items")
 	check(not _lesson("TUT_GRAPPLE").duel.sides[1].is_jammed, "jam clears when turn passes")
 	check_equal(_lesson("TUT_GRAPPLE").duel.sides[1].items.size() - 1,
@@ -93,5 +100,8 @@ func _snapshot(run: Run) -> Array:
 		sides.append([side.sanity, side.is_jammed, side.items.duplicate()])
 	var tapes := []
 	for tape: Tape in run.full_round:
-		tapes.append([tape.kind, tape.known_to.duplicate(), tape.was_overwritten, duel.tapes.has(tape)])
+		tapes.append([
+			tape.kind, tape.known_to.duplicate(), tape.was_overwritten,
+			tape.overwrite_known, duel.tapes.has(tape),
+		])
 	return [duel.round_number, duel.active_side, duel.winner, duel.is_overloaded, duel.is_amplified, sides, tapes]

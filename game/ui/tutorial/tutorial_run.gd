@@ -60,7 +60,7 @@ func item() -> Item.Type:
 
 
 func announces_counts() -> bool:
-	return not is_complete() and target() == Target.QUEUE
+	return not is_complete() and (lesson_index == 0 or target() == Target.QUEUE)
 
 
 func accepts(action: DuelAction) -> bool:

@@ -1,5 +1,5 @@
 extends Node
-## Uses the desk's hover tint for the current instruction. Inspection props
+## Tints the prop for the current instruction. Inspection props
 ## have pick volumes only while they are the target, so they cannot steal a
 ## click from a neighbouring game prop.
 
@@ -12,9 +12,12 @@ var _camera: SeatCamera
 var _inspections: Dictionary[Run.Target, Area3D] = {}
 var _active_area: Area3D
 var _lit_model: Node3D
+var _cue_tint: Material
+var _opening_tint := ModelTint.HIGHLIGHTED.duplicate() as StandardMaterial3D
 
 
 func setup(desk: Desk, camera: SeatCamera, beacon: Node3D) -> void:
+	_opening_tint.albedo_color = Color(0.16, 0.85, 0.81)
 	_desk = desk
 	_camera = camera
 	_inspections[Run.Target.QUEUE] = _pick_volume(
@@ -33,6 +36,7 @@ func setup(desk: Desk, camera: SeatCamera, beacon: Node3D) -> void:
 
 func show_target(run: Run) -> void:
 	var deck_prop: ClickableProp
+	_cue_tint = _opening_tint if run.lesson_index == 0 else ModelTint.HIGHLIGHTED
 	match run.target():
 		Run.Target.SPEAKER:
 			deck_prop = _desk.get_node("Speaker")
@@ -48,7 +52,8 @@ func show_target(run: Run) -> void:
 		deck_prop.is_enabled = true
 		deck_prop.hover_changed.connect(_restore_tint)
 		_lit_model = deck_prop.get_node("Look")
-		_camera.focus_on(deck_prop.global_position + Vector3.UP * 0.09, 0.35)
+		var focus_weight := 0.50 if run.lesson_index == 0 else 0.35
+		_camera.focus_on(deck_prop.global_position + Vector3.UP * 0.09, focus_weight)
 	else:
 		_active_area = _inspections[run.target()]
 		_active_area.input_ray_pickable = true
@@ -71,7 +76,7 @@ func clear() -> void:
 
 
 func _restore_tint(_hovered: bool) -> void:
-	ModelTint.apply(_lit_model, ModelTint.HIGHLIGHTED)
+	ModelTint.apply(_lit_model, _cue_tint)
 
 
 func _pick_volume(model: Node3D, extent: Vector3, center: Vector3) -> Area3D:

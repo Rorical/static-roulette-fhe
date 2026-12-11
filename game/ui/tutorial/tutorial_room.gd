@@ -7,6 +7,7 @@ const MANUAL := preload("res://props/manual/field_manual.tscn")
 const Run := preload("res://ui/tutorial/tutorial_run.gd")
 const Checkpoint := preload("res://ui/tutorial/tutorial_checkpoint.gd")
 const Spotlight := preload("res://ui/tutorial/tutorial_spotlight.gd")
+const FieldManual := preload("res://props/manual/field_manual.gd")
 const Subtitles := preload("res://ui/tutorial/tutorial_subtitles.gd")
 
 signal exited(completed: bool)
@@ -17,11 +18,11 @@ var _closing := false
 var _destroyed_item := Desk.NO_ITEM
 
 var _desk: Desk
+var _manual: FieldManual
 var _camera: SeatCamera
 var _sounds: DuelSounds
 var _beacon: WarningBeacon
 var _entity: Unnamable
-var _intercom := AudioStreamPlayer3D.new()
 var _guide := Spotlight.new()
 var _subtitles := Subtitles.new()
 
@@ -36,9 +37,19 @@ static func open(host: Node, return_to_lobby: Callable) -> TutorialRoom:
 	return tutorial
 
 
+## True for a saved instruction or a result page that has yet to be dismissed.
+static func has_resume() -> bool:
+	return _is_checkpoint(Checkpoint.load_next())
+
+
+static func _is_checkpoint(index: int) -> bool:
+	return index >= 0 and index <= Run.LESSONS.size()
+
+
 func _ready() -> void:
 	var saved := Checkpoint.load_next()
-	_run = Run.new(saved if saved < Run.LESSONS.size() else 0)
+	_run = Run.new(saved if _is_checkpoint(saved) else 0)
+	Checkpoint.save_next(_run.lesson_index)
 	var room := ROOM.instantiate()
 	room.get_node("DuelDirector").free()
 	var world := room.get_node("World/Viewport")
@@ -49,22 +60,17 @@ func _ready() -> void:
 	_desk = world.get_node("Desk")
 	if not _desk.has_node("FieldManual"):
 		_desk.add_child(MANUAL.instantiate())
+	_manual = _desk.get_node("FieldManual")
 	_beacon = world.get_node("WarningBeacon")
 	_entity = world.get_node("Unnamable")
 	_sounds = room.get_node("DuelSounds")
 	add_child(room)
 
-	_intercom.stream = preload("res://audio/scope_blip.wav")
-	_intercom.pitch_scale = 0.66
-	_intercom.volume_db = -6
-	_intercom.bus = &"Away"
-	(_desk.get_node("Speaker") as Node3D).add_child(_intercom)
-	_intercom.position.y = 0.19
-
 	add_child(_guide)
 	_guide.setup(_desk, _camera, world.get_node("Room/Beacon"))
 	add_child(_subtitles)
 	_subtitles.exit_pressed.connect(_exit)
+	_manual.reading_changed.connect(_on_reading_changed)
 	_guide.inspected.connect(_inspect)
 	_desk.action_chosen.connect(_act)
 	_desk.tape_started.connect(_on_tape_started)
@@ -86,13 +92,17 @@ func _prompt() -> void:
 	var line := tr(_run.subtitle_key())
 	if _run.is_complete():
 		_camera.release_focus()
-		_subtitles.offer_return()
+		_subtitles.offer_return(exited.has_connections())
 	else:
 		if _run.announces_counts():
 			line = line % _run.counts()
 		_guide.show_target(_run)
 	_subtitles.display(line)
-	_intercom.play()
+	_manual.set_drill_note(line)
+
+
+func _on_reading_changed(reading: bool) -> void:
+	_subtitles.visible = not reading
 
 
 func _act(action: DuelAction) -> void:
@@ -109,7 +119,6 @@ func _advance() -> void:
 	_playing = true
 	_guide.clear()
 	_subtitles.display("")
-	Checkpoint.save_next(_run.lesson_index + 1)
 	_sounds.play_button_click()
 	var duel := _run.duel
 	if _run.announces_counts():
@@ -117,16 +126,22 @@ func _advance() -> void:
 		_desk.show_duel(duel, false)
 		_sounds.play_tape_rattle()
 		await get_tree().create_timer(0.65).timeout
+		if _closing:
+			return
 
 	var previous_round := duel.round_number
 	for action in _run.actions():
 		await _play_action(action)
+		if _closing:
+			return
 	_run.lesson_index += 1
 	if duel.round_number != previous_round:
 		_desk.set_out_round(duel, -1, _run.full_round)
 		_sounds.play_deck_clunk()
 	if _run.is_complete():
 		_sounds.play_result(true)
+	# Commit only after the player's action and all scripted replies have played.
+	Checkpoint.save_next(_run.lesson_index)
 	_playing = false
 	_prompt()
 
@@ -146,6 +161,8 @@ func _play_action(action: DuelAction) -> void:
 	_camera.release_focus(0.4)
 
 	await _desk.play_action(action, actor, tape, _destroyed_item)
+	if _closing:
+		return
 	_desk.show_duel(duel, false)
 	for side in duel.sides.size():
 		if duel.sides[side].sanity < sanity_before[side]:
@@ -170,9 +187,10 @@ func _exit() -> void:
 	if _closing:
 		return
 	_closing = true
+	if _run.is_complete():
+		Checkpoint.clear()
 	if not exited.has_connections():
 		get_tree().quit()
 		return
-	var final_play_accepted := _playing and _run.lesson_index == Run.LESSONS.size() - 1
-	exited.emit(_run.is_complete() or final_play_accepted)
+	exited.emit(_run.is_complete())
 	queue_free()
