@@ -3,13 +3,33 @@ import { expect } from "chai";
 import { ethers, fhevm } from "hardhat";
 
 import { approveGame, confirmed, decryptPending, Item, Pending, startPve } from "./duel-client";
-import { deployHarness, expectDenied, measureHcu, position } from "./duel-fixture";
+import { deployEconomy, deployHarness, expectDenied, measureHcu, position } from "./duel-fixture";
 
 const CHIP = 1_000_000n;
 
 describe("StaticRoulette stakes", function () {
   before(function () {
     if (!fhevm.isMock) this.skip();
+  });
+
+  it("rejects a funded start before the leaderboard recognizes the PvE contract", async function () {
+    const [player] = await ethers.getSigners();
+    const { chips, leaderboard } = await deployEconomy();
+    const token = await chips.getAddress();
+    const board = await leaderboard.getAddress();
+    const roulette = await ethers.deployContract("StaticRoulette", [token, board]);
+    const game = await roulette.getAddress();
+    await confirmed(chips.mint(game, 1_000n * CHIP));
+    await confirmed(chips.faucet());
+    await approveGame(token, game, player);
+
+    const balance = await chips.confidentialBalanceOf(player.address);
+    await expect(startPve(roulette, player, player.address, 1_000n * CHIP)).to.be.revertedWithCustomError(
+      roulette,
+      "InvalidLeaderboardWriter",
+    );
+    expect(await chips.confidentialBalanceOf(player.address)).to.equal(balance);
+    expect(await roulette.currentGameOf(player.address)).to.equal(0n);
   });
 
   it("clamps and escrows an encrypted stake, then pays twice the actual stake to the main wallet", async function () {

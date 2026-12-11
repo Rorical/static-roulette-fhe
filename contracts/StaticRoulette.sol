@@ -36,6 +36,8 @@ contract StaticRoulette is StaticRouletteEntity, StaticRouletteEscrow {
         bytes calldata inputProof,
         address session
     ) external returns (uint256 gameId) {
+        if (LEADERBOARD.pveWriter() != address(this)) revert InvalidLeaderboardWriter();
+
         uint256 previousId = currentGameOf[msg.sender];
         GameView storage previous = _games[previousId].state;
         if (previous.status == Status.PLAYING) {

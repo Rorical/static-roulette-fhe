@@ -3,14 +3,16 @@ pragma solidity ^0.8.24;
 
 import {FHE, euint64} from "@fhevm/solidity/lib/FHE.sol";
 import {IERC7984} from "./interfaces/IERC7984.sol";
-import {IStaticLeaderboard} from "./interfaces/IStaticLeaderboard.sol";
+import {StaticLeaderboard} from "./leaderboard/StaticLeaderboard.sol";
 
 /// @title Static Roulette escrow
 /// @author Static Roulette contributors
 /// @notice Holds deposits and pays out CHIP to the main wallets.
 abstract contract StaticRouletteEscrow {
     IERC7984 internal immutable CHIPS;
-    IStaticLeaderboard internal immutable LEADERBOARD;
+    StaticLeaderboard internal immutable LEADERBOARD;
+
+    error InvalidLeaderboardWriter();
 
     struct Escrow {
         euint64[2] stakes;
@@ -24,7 +26,7 @@ abstract contract StaticRouletteEscrow {
     /// @param leaderboardAddress The authorized leaderboard.
     constructor(address chipsAddress, address leaderboardAddress) {
         CHIPS = IERC7984(chipsAddress);
-        LEADERBOARD = IStaticLeaderboard(leaderboardAddress);
+        LEADERBOARD = StaticLeaderboard(leaderboardAddress);
     }
 
     /// @notice Return the CHIP token address.

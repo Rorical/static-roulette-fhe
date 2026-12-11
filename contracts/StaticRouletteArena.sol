@@ -100,6 +100,7 @@ contract StaticRouletteArena is StaticRouletteGame, StaticRouletteEscrow {
     }
 
     function _requireAvailable() private view {
+        if (LEADERBOARD.pvpWriter() != address(this)) revert InvalidLeaderboardWriter();
         Status status = _games[currentGameOf[msg.sender]].state.status;
         if (status == Status.WAITING || status == Status.PLAYING) revert AlreadyInGame();
     }

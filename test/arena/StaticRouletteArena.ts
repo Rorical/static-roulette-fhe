@@ -43,6 +43,27 @@ describe("StaticRoulette Arena", function () {
     if (!fhevm.isMock) this.skip();
   });
 
+  it("rejects public and private deposits when the leaderboard belongs to another Arena", async function () {
+    const { chips, leaderboard, host, hostSession } = await setup();
+    const token = await chips.getAddress();
+    const arena = await ethers.deployContract("StaticRouletteArena", [token, await leaderboard.getAddress()]);
+    await confirmed(chips.faucet());
+    await approveGame(token, await arena.getAddress(), host);
+
+    const balance = await chips.confidentialBalanceOf(host.address);
+    await expect(arena.enterQueue(1, hostSession.address)).to.be.revertedWithCustomError(
+      arena,
+      "InvalidLeaderboardWriter",
+    );
+    await expect(arena.createPrivate(1, hostSession.address)).to.be.revertedWithCustomError(
+      arena,
+      "InvalidLeaderboardWriter",
+    );
+    expect(await chips.confidentialBalanceOf(host.address)).to.equal(balance);
+    expect(await arena.currentGameOf(host.address)).to.equal(0n);
+    expect(await arena.waitingGameByTier(1)).to.equal(0n);
+  });
+
   it("matches the waiting game of the chosen tier and rejects duplicate owners and shared sessions", async function () {
     const { arena, host, guest, hostSession, guestSession, keeper, newcomer, chips, balance } = await setup();
     await confirmed(chips.connect(host).faucet());

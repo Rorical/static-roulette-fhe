@@ -200,7 +200,7 @@ describe("StaticRoulette entity", function () {
 
   it("verifies exact deal counts and measures worst-case transaction HCU with margin", async function () {
     const { roulette, player } = await deployHarness();
-    measureHcu("round start with eight tapes", await confirmed(roulette.dealEight()));
+    measureHcu("round start with eight tapes, including fixture setup", await confirmed(roulette.dealEight()));
     const dealt = await roulette.currentGameOf(player.address);
     const game = await roulette.getGame(dealt);
     const tapes = (await roulette.tapeHandles(dealt)).contaminated;
@@ -218,6 +218,28 @@ describe("StaticRoulette entity", function () {
       sanity: [4, 5],
     });
     measureHcu("entity decision with eight unknown tapes", await confirmed(roulette.advanceEntity(decision)));
+
+    const grapple = await configure(roulette, eight, {
+      activeSide: 1,
+      items: [[Item.Monitor], [Item.Grapple, ...items]],
+      sanity: [4, 5],
+    });
+    await confirmed(roulette.advanceEntity(grapple));
+    const committed = await roulette.getPending(grapple);
+    expect([committed.kind, committed.item]).to.deep.equal([Pending.Item, BigInt(Item.Grapple)]);
+    measureHcu(
+      "resolve grapple and publish entity decision with eight unknown tapes",
+      await resolve(roulette, grapple),
+    );
+    const continued = await roulette.getGame(grapple);
+    expect(continued.items[0]).to.have.length(0);
+    expect([continued.head, continued.tapeCount, continued.knownMask[1], continued.pending]).to.deep.equal([
+      0n,
+      8n,
+      0n,
+      Pending.Entity,
+    ]);
+    expect(continued.pendingSeed).not.to.equal(committed.handles[0]);
 
     const settlement = await configure(roulette, eight, { items: [[], items], sanity: [4, 5] });
     measureHcu("resolve and publish entity decision with seven unknown tapes", await play(roulette, settlement, true));
