@@ -49,7 +49,7 @@ export class DuelSession {
   ) {
     this.decryption = new Decryption(rpc, [address], burner.address, burner);
     this.restoration = new Decryption(rpc, [address], burner.address, burner);
-    this.history = new DuelHistory(provider, duel, address, this.decryption);
+    this.history = new DuelHistory(provider, duel, address);
   }
 
   get id(): bigint { return this.gameId; }
@@ -277,7 +277,7 @@ export class DuelSession {
         : undefined;
       this.emitLifecycle(view, block.timestamp);
       if (logs?.length && logs.every((log) => log.transactionHash === logs[0].transactionHash)) {
-        await this.emitUpdate(view, block, logs);
+        this.emitUpdate(view, block, logs);
       } else {
         this.emitSnapshot(view, block);
       }
@@ -321,7 +321,7 @@ export class DuelSession {
     const changed = !sameView(this.shown, view);
     if (sameView(this.shown, parent) && blockLogs?.length === logs.length &&
         blockLogs.every((log) => log.transactionHash === receipt.hash)) {
-      await this.emitUpdate(view, block, logs);
+      this.emitUpdate(view, block, logs);
     } else {
       this.emitSnapshot(view, block);
     }
@@ -390,17 +390,20 @@ export class DuelSession {
     });
   }
 
-  private async emitUpdate(view: GameView, block: Block, logs: readonly Log[]): Promise<void> {
-    // Ejection colors require the relayer. Restore them separately to keep the turn usable.
-    if (this.shown?.roundNumber && logs.length && !logs.some((log) =>
-      log.topics[0] === this.duel.interface.getEvent("TapeEjected")!.topicHash)) {
-      const events = await this.history.decode([...logs]);
-      this.shown = view;
-      this.emitState(view, block.timestamp, events, [], null);
-      this.restoreLabels(this.gameId, view, block.number, ++this.snapshotVersion);
-    } else {
+  private emitUpdate(view: GameView, block: Block, logs: readonly Log[]): void {
+    const hasEjection = logs.some((log) =>
+      log.topics[0] === this.duel.interface.getEvent("TapeEjected")!.topicHash);
+    if (!this.shown?.roundNumber || !logs.length || (hasEjection && this.mode === "pvp")) {
       this.emitSnapshot(view, block);
+      return;
     }
+    // A PvE receipt can contain other moves with an ejection. Replay in log order
+    // and restore the spent labels independently of animation and turn settlement.
+    const events = this.history.decode(logs);
+    if (hasEjection && view.head) this.spentRestoreRound = view.roundNumber;
+    this.shown = view;
+    this.emitState(view, block.timestamp, events, [], null);
+    this.restoreLabels(this.gameId, view, block.number, ++this.snapshotVersion);
   }
 
   private emitLifecycle(view: GameView, chainTime: number): void {

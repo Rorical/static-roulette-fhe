@@ -11,7 +11,6 @@ export class DuelHistory {
     private readonly provider: JsonRpcProvider,
     private readonly duel: Contract,
     private readonly address: string,
-    private readonly decryption: Decryption,
   ) {}
 
   async logs(gameId: bigint, fromBlock: number, toBlock: number, events?: string[]): Promise<Log[]> {
@@ -61,7 +60,7 @@ export class DuelHistory {
     }
   }
 
-  async decode(logs: Log[], decryption = this.decryption): Promise<DuelEvent[]> {
+  decode(logs: readonly Log[]): DuelEvent[] {
     const events: DuelEvent[] = [];
     for (const log of [...logs].sort((a, b) => a.blockNumber - b.blockNumber || a.index - b.index)) {
       const parsed = this.duel.interface.parseLog(log);
@@ -69,10 +68,6 @@ export class DuelHistory {
       const data: DuelEvent["data"] = {};
       for (const [key, value] of Object.entries(parsed.args.toObject())) {
         if (key !== "gameId") data[key] = typeof value === "bigint" ? Number(value) : value;
-      }
-      if (parsed.name === "TapeEjected") {
-        const result = await decryption.publicValue(data.handle as Handle);
-        data.contaminated = Boolean(result);
       }
       events.push({ name: parsed.name, data });
     }
@@ -91,7 +86,12 @@ export class DuelHistory {
       if (missing > 0) end = await this.spendBlock(gameId, view.roundNumber, missing, start - 1);
     }
     // The last head-many spends belong to this round, including ejections.
-    return (await this.decode(spentLogs, decryption)).map((event) => Boolean(event.data.contaminated));
+    const events = this.decode(spentLogs);
+    const handles = events.filter(({ name }) => name === "TapeEjected").map(({ data }) => data.handle as Handle);
+    const ejected = handles.length ? (await decryption.publicValues([...new Set(handles)])).clearValues : {};
+    return events.map(({ name, data }) =>
+      Boolean(name === "TapeEjected" ? ejected[data.handle as Handle] : data.contaminated),
+    );
   }
 
   private async spendBlock(gameId: bigint, round: number, head: number, latest: number): Promise<number> {

@@ -155,3 +155,29 @@ test("a failed resolve still reports an error if the same commitment remains pen
   });
   await assert.rejects(session.progress(), { message: "ERR_TX_FAILED" });
 });
+
+test("PvE replays bundled ejections and plays while spent labels restore separately", (t) => {
+  const { session, emit } = settlementFixture(t);
+  const block = { number: 13, timestamp: 101, hash: freshHash };
+  const next = { ...expired, activeSide: 0, head: 2 };
+  const restoreLabels = t.mock.fn();
+  Object.assign(session, { mode: "pve", seat: 0, restoreLabels });
+  const logs = [
+    ["ItemUsed", [gameId, 1, 2]],
+    ["TapeEjected", [gameId, 0, cachedHash]],
+    ["TapePlayed", [gameId, 1, true, true, false]],
+  ].map(([name, args], index) => ({
+    ...arena.interface.encodeEventLog(arena.interface.getEvent(name), args), index, blockNumber: block.number,
+  }));
+
+  session.emitUpdate(next, block, logs.toReversed());
+  const state = emit.mock.calls[0].arguments[0];
+  assert.equal(state.spent, null);
+  assert.deepEqual(state.events, [
+    { name: "ItemUsed", data: { side: 1, item: 2 } },
+    { name: "TapeEjected", data: { position: 0, handle: cachedHash } },
+    { name: "TapePlayed", data: { side: 1, toSpeaker: true, contaminated: true, doubled: false } },
+  ]);
+  assert.equal(session.spentRestoreRound, next.roundNumber);
+  assert.equal(restoreLabels.mock.callCount(), 1);
+});

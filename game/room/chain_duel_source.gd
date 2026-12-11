@@ -115,7 +115,8 @@ func apply_effect(event: Dictionary) -> void:
 					round_tapes[position].known_to[side] = true
 		"TapeEjected":
 			var ejected := round_tapes[int(data.position)]
-			ejected.kind = Tape.Kind.CONTAMINATED if data.contaminated else Tape.Kind.WHITE_NOISE
+			if data.has("contaminated"):
+				ejected.kind = Tape.Kind.CONTAMINATED if data.contaminated else Tape.Kind.WHITE_NOISE
 			duel.tapes.pop_front()
 		"SanityChanged":
 			duel.sides[desk_side(int(data.side))].sanity = int(data.sanity)

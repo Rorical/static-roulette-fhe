@@ -31,10 +31,6 @@ export class Decryption {
     this.published.clear();
   }
 
-  async publicValue(handle: Handle): Promise<boolean | bigint | string> {
-    return (await this.publicValues([handle])).clearValues[handle];
-  }
-
   publicValues(handles: Handle[]): Promise<Operations["public"]["output"]> {
     const key = handles.join(",");
     const cached = this.published.get(key);

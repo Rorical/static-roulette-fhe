@@ -97,7 +97,10 @@ func _identity(mode: String, seat: int, terminal := false) -> void:
 	})
 
 
-func _state(mode: String, active_side: int, winner := 2, snapshot := true, events := [], overloaded := false) -> void:
+func _state(
+	mode: String, active_side: int, winner := 2, snapshot := true, events := [],
+	overloaded := false, view_overrides := {}
+) -> void:
 	var deadline := BLOCK_TIME + 180 if mode == "pvp" and winner == 2 else 0
 	var view := {
 		"status": 1 if winner == 2 else 2, "winner": winner, "activeSide": active_side,
@@ -105,6 +108,7 @@ func _state(mode: String, active_side: int, winner := 2, snapshot := true, event
 		"sanity": [5, 1], "jammed": [false, false], "items": [[], []],
 		"tapeCount": 3, "contaminatedCount": 1, "head": 0, "knownMask": [0, 0], "pending": 0,
 	}
+	view.merge(view_overrides, true)
 	if mode == "pvp":
 		_bridge.push({
 			"type": "clock", "mode": mode, "gameId": GAME_ID, "chainTime": BLOCK_TIME,
@@ -207,6 +211,47 @@ func test_pve_stake_replay_result_and_resume_use_the_main_room() -> void:
 	_bridge.complete("resume")
 	await _frames()
 	check_equal(_lobby._session.page, LobbySession.Page.RESULT, "resume restores a terminal desk")
+	await _unmount()
+
+
+func test_pve_replays_bundled_entity_items_and_play_in_order() -> void:
+	_mount()
+	_wallet()
+	_identity("pve", 0)
+	_bridge.complete("resume")
+	await _frames()
+	_lobby._request("resume")
+	_identity("pve", 0)
+	_state("pve", 1, 2, true, [], false, {
+		"sanity": [5, 5], "pending": 2,
+		"items": [[Item.Type.MONITOR_LOG], [Item.Type.GRAPPLE_HOOK, Item.Type.DEGAUSSER, Item.Type.AMP_KNOB]],
+	})
+	_bridge.complete("resume")
+	await _animate(4.2)
+
+	var steps: Array[Array] = []
+	_director._replay_resumed.connect(func() -> void:
+		var duel: Duel = _director._chain.duel
+		steps.append([duel.sides[0].items.size(), duel.tapes.size(), duel.is_amplified, duel.sides[0].sanity])
+	)
+	_state("pve", 0, 2, false, [
+		{"name": "ItemUsed", "data": {"side": 1, "item": Item.Type.GRAPPLE_HOOK}},
+		{"name": "ItemDestroyed", "data": {"side": 0, "item": Item.Type.MONITOR_LOG}},
+		{"name": "ItemUsed", "data": {"side": 1, "item": Item.Type.DEGAUSSER}},
+		{"name": "TapeEjected", "data": {"position": 0}},
+		{"name": "ItemUsed", "data": {"side": 1, "item": Item.Type.AMP_KNOB}},
+		{"name": "TapePlayed", "data": {"side": 1, "toSpeaker": true, "contaminated": true, "doubled": true}},
+		{"name": "SanityChanged", "data": {"side": 0, "sanity": 3}},
+		{"name": "SanityChanged", "data": {"side": 1, "sanity": 4}},
+		{"name": "TurnPassed", "data": {"activeSide": 0}},
+	], false, {"sanity": [3, 4], "head": 2})
+	_bridge.push({"type": "spent", "mode": "pve", "gameId": GAME_ID, "round": 1, "spent": [false, true]})
+	await _animate(12.0)
+	check_equal(steps, [
+		[0, 3, false, 5], [0, 2, false, 5], [0, 2, true, 5], [0, 1, false, 3],
+	], "the desk finishes grapple, eject, amp and play animations in receipt order")
+	check_equal(_director._chain.round_tapes[0].kind, Tape.Kind.WHITE_NOISE, "the delayed ejection label lands")
+	check(not _director._replaying and _director._desk_has_input, "replay returns control to the player")
 	await _unmount()
 
 
