@@ -46,7 +46,7 @@ func _ready() -> void:
 	_lobby.desk_changed.connect(_match_changed)
 	_lobby.desk_cleared.connect(_clear_desk)
 	_lobby.lobby_returned.connect(_leave_desk)
-	_lobby.tutorial_requested.connect(_open_tutorial)
+	_lobby.training_requested.connect(_open_training)
 	_director.command_requested.connect(_lobby.request_desk_command)
 	_director.verdict.connect(_show_result)
 	_terminal.bind_view(_world)
@@ -75,7 +75,7 @@ func _poll_bridge() -> String:
 
 
 func _process(_delta: float) -> void:
-	if not poll.is_valid():
+	if _training or not poll.is_valid():
 		return
 	var packet: String = poll.call()
 	while not packet.is_empty():
@@ -247,17 +247,28 @@ func _sync_inspection() -> void:
 	_refresh_controls()
 
 
-func _open_tutorial() -> void:
+func _open_training(destination: WagerLobby.TrainingDestination) -> void:
 	_training = true
 	_world.hide()
 	_world.process_mode = Node.PROCESS_MODE_DISABLED
 	$DuelSounds.process_mode = Node.PROCESS_MODE_DISABLED
 	$Tape.hide()
 	_sync_inspection()
-	TutorialRoom.open(self, _return_from_tutorial)
+	match destination:
+		WagerLobby.TrainingDestination.TUTORIAL:
+			TutorialRoom.open(self, _return_from_training)
+		WagerLobby.TrainingDestination.GALLERY:
+			_mount_training(load("res://ui/training/item_gallery.gd").new())
+		WagerLobby.TrainingDestination.PRACTICE:
+			_mount_training(load("res://ui/training/practice_room.gd").new())
 
 
-func _return_from_tutorial(_completed: bool) -> void:
+func _mount_training(activity: Node) -> void:
+	activity.exited.connect(_return_from_training, CONNECT_ONE_SHOT)
+	add_child(activity)
+
+
+func _return_from_training(_completed := false) -> void:
 	_training = false
 	_world.process_mode = Node.PROCESS_MODE_INHERIT
 	_world.show()

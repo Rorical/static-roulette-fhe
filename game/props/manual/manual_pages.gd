@@ -2,6 +2,8 @@ extends CanvasLayer
 ## The field manual is a modal leaf over the desk. The reader keeps their page
 ## as they put the book down and pick it up again.
 
+const Catalog := preload("res://ui/training/training_catalog.gd")
+const FIRST_ITEM_PAGE := 4
 const REFERENCE := [
 	["TUT_MANUAL_TAPES", "TUT_REF_TAPES"],
 	["TUT_MANUAL_METERS", "TUT_REF_METERS"],
@@ -28,6 +30,7 @@ var _margin := StyleBoxFlat.new()
 var _stamp := Label.new()
 var _title := Label.new()
 var _entry := Label.new()
+var _illustration := TextureRect.new()
 var _folio := Label.new()
 var _previous := Button.new()
 var _next := Button.new()
@@ -64,6 +67,10 @@ func _ready() -> void:
 	_rows.add_child(HSeparator.new())
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rows.add_child(_title)
+	_illustration.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_illustration.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_illustration.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rows.add_child(_illustration)
 	_entry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_entry.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_rows.add_child(_entry)
@@ -142,6 +149,7 @@ func _fit() -> void:
 	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
 		_margin.set_content_margin(side, margin)
 	_rows.add_theme_constant_override("separation", roundi(12.0 * units))
+	_illustration.custom_minimum_size.y = (155.0 if window_size.x < 550.0 else 184.0) * units
 	_title.add_theme_font_size_override("font_size", roundi(28.0 * units))
 	_entry.add_theme_font_size_override("font_size", roundi(20.0 * units))
 	for label: Label in [_stamp, _folio]:
@@ -167,6 +175,8 @@ func _first_page() -> int:
 func _display_page() -> void:
 	_title.text = "TUT_DRILL_NOTE" if _page == -1 else REFERENCE[_page][0]
 	_entry.text = _drill_note if _page == -1 else REFERENCE[_page][1]
+	_illustration.visible = _page >= FIRST_ITEM_PAGE
+	_illustration.texture = load(Catalog.illustration_path(_page - FIRST_ITEM_PAGE)) if _illustration.visible else null
 	_folio.visible = _page >= 0
 	_folio.text = "%02d / %02d" % [_page + 1, REFERENCE.size()]
 	_previous.disabled = _page == _first_page()

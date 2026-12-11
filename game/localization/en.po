@@ -488,12 +488,6 @@ msgstr "Drill instructions"
 msgid "LOBBY_RESUME"
 msgstr "Resume Desk"
 
-msgid "LOBBY_DRILL"
-msgstr "Start Drill"
-
-msgid "LOBBY_DRILL_RESUME"
-msgstr "Resume Drill"
-
 msgid "LOBBY_RECEIVE_ONLY"
 msgstr "Receive Only"
 # achievements
@@ -607,3 +601,149 @@ msgstr "Finish 10 games."
 
 msgid "ACHIEVEMENTS_UNLOCKED"
 msgstr "Tape Unlocked"
+
+# training
+
+msgid "TRAINING"
+msgstr "Training"
+
+msgid "TRAINING_TUTORIAL"
+msgstr "Tutorial"
+
+msgid "TRAINING_TUTORIAL_RESUME"
+msgstr "Resume tutorial"
+
+msgid "TRAINING_ITEMS"
+msgstr "Item Gallery"
+
+msgid "TRAINING_PRACTICE"
+msgstr "Practice"
+
+msgid "TRAINING_PRIVACY"
+msgstr "Who learns what"
+
+msgid "TRAINING_PREVIOUS"
+msgstr "<  Previous"
+
+msgid "TRAINING_NEXT"
+msgstr "Next  >"
+
+msgid "TRAINING_ZOOM_IN"
+msgstr "Zoom in"
+
+msgid "TRAINING_ZOOM_OUT"
+msgstr "Zoom out"
+
+msgid "TRAINING_TOTAL"
+msgstr "Tapes"
+
+msgid "TRAINING_CONTAMINATED_COUNT"
+msgstr "Contaminated"
+
+msgid "TRAINING_LOAD"
+msgstr "Load mix"
+
+msgid "TRAINING_RESTOCK_COUNT"
+msgstr "Restock item  ·  %d / %d"
+
+msgid "TRAINING_RESET"
+msgstr "Reset duel"
+
+msgid "TRAINING_YOUR_TURN"
+msgstr "Your turn"
+
+msgid "TRAINING_ENTITY_TURN"
+msgstr "Entity's turn"
+
+msgid "TRAINING_LOAD_COUNTS"
+msgstr "Load %d  ·  ○ White noise %d  ● Contaminated %d"
+
+msgid "TRAINING_ORDER"
+msgstr "Cheat · Next to last   %s"
+
+msgid "TRAINING_CHEAT"
+msgstr "ORDER CHEAT"
+
+msgid "TRAINING_SCOPE_EFFECT"
+msgstr "Read the tape in the deck. The reading stays with that tape until it is played or ejected."
+
+msgid "TRAINING_SCOPE_PRIVACY"
+msgstr "Both sides see the scope being used. Only you see this reading. The other side keeps any reading they already took."
+
+msgid "TRAINING_LOG_EFFECT"
+msgstr "Samples up to two unread tapes farther down the queue. If there are none, draw an item if you have room."
+
+msgid "TRAINING_LOG_PRIVACY"
+msgstr "Only you see the readings. In an online duel, both sides see which slots you checked."
+
+msgid "TRAINING_DEGAUSS_EFFECT"
+msgstr "Eject the loaded tape and draw one item if there is room. Ejecting the last tape starts a new round."
+
+msgid "TRAINING_DEGAUSS_PRIVACY"
+msgstr "Both sides see the ejected tape's type in the spent tray."
+
+msgid "TRAINING_OVERWRITE_EFFECT"
+msgstr "Makes the loaded tape contaminated. A tape changed by the head deals normal damage even with the amp on."
+
+msgid "TRAINING_OVERWRITE_PRIVACY"
+msgstr "Both sides see the red label. In the tutorial and online play, the first operator privately learns whether the tape changed. Practice shows the red label."
+
+msgid "TRAINING_JAMMER_EFFECT"
+msgstr "Locks the opponent's items until they pass the turn. They can still play tapes. White noise in their headphones keeps the jam in place."
+
+msgid "TRAINING_JAMMER_PRIVACY"
+msgstr "Both sides see the jam."
+
+msgid "TRAINING_HOOK_EFFECT"
+msgstr "Destroys a random item on the opponent's tray. Hooks are immune. There must be an eligible target."
+
+msgid "TRAINING_HOOK_PRIVACY"
+msgstr "Both sides see which item was destroyed."
+
+msgid "TRAINING_AMP_EFFECT"
+msgstr "Doubles loudspeaker damage from an originally contaminated tape. If the target survives, you lose one mark. The amp stays on until you pass the turn."
+
+msgid "TRAINING_AMP_PRIVACY"
+msgstr "Both sides see the amp light and any change on the two meters."
+
+msgid "TRAINING_EARPLUGS_EFFECT"
+msgstr "Restore one mark. Use them before overload, while below five marks."
+
+msgid "TRAINING_EARPLUGS_PRIVACY"
+msgstr "Both sides see your meter rise."
+
+msgid "TRAINING_SPEAKER_EFFECT"
+msgstr "Play the loaded tape to the other seat. A contaminated tape costs the listener a mark. The turn passes after either type of tape."
+
+msgid "TRAINING_HEADPHONES_EFFECT"
+msgstr "Play the loaded tape to yourself. White noise lets you go again. Contamination costs one mark and passes the turn."
+
+msgid "TRAINING_PLAY_PRIVACY"
+msgstr "Both sides see the tape's type once it plays, and can check it in the spent tray."
+
+msgid "TRAINING_WHITE"
+msgstr "White-noise tape"
+
+msgid "TRAINING_DIRTY"
+msgstr "Contaminated tape"
+
+msgid "TRAINING_WHITE_EFFECT"
+msgstr "The blue label marks white noise. Nobody loses a mark. With headphones, you keep the turn."
+
+msgid "TRAINING_DIRTY_EFFECT"
+msgstr "The red label marks contamination. Whoever hears it loses one mark under normal playback."
+
+msgid "TRAINING_TAPE_PRIVACY"
+msgstr "Both sides see each new load's counts. The order is sealed. A played or ejected tape's final type becomes public."
+
+msgid "TRAINING_METER_EFFECT"
+msgstr "Five marks to start. Zero ends the duel. The small lamp marks whose turn it is."
+
+msgid "TRAINING_METER_PRIVACY"
+msgstr "Both meters and their turn lamps are visible to both sides."
+
+msgid "TRAINING_OVERLOAD_EFFECT"
+msgstr "At two marks or less on either meter, overload lasts for the rest of the duel. Earplugs stop working. New loads are at least half contaminated and still contain white noise."
+
+msgid "TRAINING_OVERLOAD_PRIVACY"
+msgstr "Both sides see the red beacon and the counts on every new load."

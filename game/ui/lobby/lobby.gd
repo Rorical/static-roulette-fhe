@@ -29,8 +29,11 @@ signal command_requested(command: String, arguments: Array)
 signal desk_changed(match_info: Dictionary, desk_token: int)
 signal desk_cleared
 signal lobby_returned
-signal tutorial_requested
+signal training_requested(destination: TrainingDestination)
 
+enum TrainingDestination { TUTORIAL, GALLERY, PRACTICE }
+
+const TrainingVisit := preload("res://ui/training/training_visit.gd")
 const TIERS := [0, 10, 100, 1000]
 const PIXEL_FONT := preload("res://fonts/fusion-pixel/fusion-pixel-12px-proportional-zh_hans.otf.woff2")
 const MICRO_CHIP := 1_000_000
@@ -46,9 +49,11 @@ var _bridge_busy := false
 var _wait_stage := ""
 var _transport_active := false
 var _saved_drill := false
+var _training_menu := false
 
-@onready var _console: LobbyConsole = $Console
-@onready var _stake_receipt: Label = $StakeReceipt
+@onready var _display: CanvasLayer = $Display
+@onready var _console: LobbyConsole = $Display/Console
+@onready var _stake_receipt: Label = $Display/StakeReceipt
 
 
 func _ready() -> void:
@@ -56,15 +61,24 @@ func _ready() -> void:
 	# at its own size so the pixel glyphs survive that cancellation.
 	var lobby_font := PIXEL_FONT.duplicate() as FontFile
 	lobby_font.oversampling = 1.0
-	theme = Theme.new()
-	theme.default_font = lobby_font
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var display_theme := Theme.new()
+	display_theme.default_font = lobby_font
+	for panel: Control in [_console, _stake_receipt]:
+		panel.theme = display_theme
+		panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	visibility_changed.connect(_sync_display)
+	_sync_display()
 	get_viewport().size_changed.connect(_fit_console)
 	_console.minimum_size_changed.connect(_fit_console.call_deferred)
 	_session.desk_changed.connect(desk_changed.emit)
 	_session.desk_cleared.connect(_on_desk_cleared)
 	_session.queue_sync_needed.connect(_sync_after_cancel.call_deferred)
 	open_lobby()
+
+
+# Keep the switchboard above the room's VHS pass, including during signal effects.
+func _sync_display() -> void:
+	_display.visible = is_visible_in_tree()
 
 
 func _notification(what: int) -> void:
@@ -78,6 +92,7 @@ func open_lobby(invite_game_id := "") -> void:
 
 
 func refresh_tutorial() -> void:
+	_training_menu = false
 	_saved_drill = TutorialRoom.has_resume()
 	_render()
 
@@ -170,13 +185,7 @@ func _render() -> void:
 	_console.set_signal(searching)
 	match _session.page:
 		Page.MODES:
-			_console.readout("LOBBY_CHANNEL")
-			var locked := _locked()
-			_console.key("LOBBY_ENTITY", _select.bind(Page.ENTITY))
-			_console.key("LOBBY_RANKED", _select.bind(Page.RANKED))
-			_console.key("LOBBY_PRIVATE", _select.bind(Page.PRIVATE))
-			_console.utility("LOBBY_RESUME", _resume_desk, locked or has_wallet_request())
-			_console.utility("LOBBY_DRILL_RESUME" if _saved_drill else "LOBBY_DRILL", tutorial_requested.emit, false)
+			_render_modes()
 		Page.ENTITY, Page.RANKED, Page.PRIVATE:
 			_render_stake()
 		Page.INVITE:
@@ -195,6 +204,30 @@ func _render() -> void:
 	_console.lock_entries(not _session.pending.is_empty())
 	_console.restore_entry_focus()
 	_fit_console.call_deferred()
+
+
+func _render_modes() -> void:
+	if _training_menu:
+		_console.readout("TRAINING")
+		var tutorial_key := "TRAINING_TUTORIAL_RESUME" if _saved_drill else "TRAINING_TUTORIAL"
+		_console.key(tutorial_key, training_requested.emit.bind(TrainingDestination.TUTORIAL))
+		_console.key("TRAINING_ITEMS", training_requested.emit.bind(TrainingDestination.GALLERY))
+		_console.key("TRAINING_PRACTICE", training_requested.emit.bind(TrainingDestination.PRACTICE))
+		_console.utility("LOBBY_BACK", _set_training_menu.bind(false), false)
+		return
+	_console.readout("LOBBY_CHANNEL")
+	_console.key("LOBBY_ENTITY", _select.bind(Page.ENTITY))
+	_console.key("LOBBY_RANKED", _select.bind(Page.RANKED))
+	_console.key("LOBBY_PRIVATE", _select.bind(Page.PRIVATE))
+	_console.utility("LOBBY_RESUME", _resume_desk, _locked() or has_wallet_request())
+	_console.training_key(_set_training_menu.bind(true), TrainingVisit.lamp_active(_saved_drill))
+
+
+func _set_training_menu(open: bool) -> void:
+	if open:
+		TrainingVisit.mark_visited()
+	_training_menu = open
+	_render()
 
 
 func _desk_read_only() -> bool:

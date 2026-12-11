@@ -7,11 +7,7 @@ const FAINT := Color("#94b1a2")
 const PAPER := Color("#f4ddae")
 const DARK := Color("#110d0a")
 
-var _face := VBoxContainer.new()
-var _glass := VBoxContainer.new()
-var _keys := HBoxContainer.new()
 var _selector: HBoxContainer
-var _utilities := HBoxContainer.new()
 var _recovery_key: Button
 var _hash_input: LineEdit
 var _invite_tail: Label
@@ -20,11 +16,17 @@ var _focus_name := ""
 var _caret := 0
 var _selection := Vector2i(-1, -1)
 var _step_keys: Array[Button] = []
-var _status := Label.new()
 var _signal_active := false
 var _action: Button
 var _input: LineEdit
 var _tiers: Array[Button] = []
+
+
+@onready var _face := VBoxContainer.new()
+@onready var _glass := VBoxContainer.new()
+@onready var _keys := HBoxContainer.new()
+@onready var _utilities := HBoxContainer.new()
+@onready var _status := Label.new()
 
 
 func _ready() -> void:
@@ -177,6 +179,19 @@ func utility(text: String, callback: Callable, disabled: bool) -> void:
 	_utilities.show()
 	if text == "LOBBY_RECOVER":
 		_recovery_key = button
+
+
+func training_key(callback: Callable, beckon: bool) -> void:
+	utility("TRAINING", callback, false)
+	var button := _utilities.get_child(-1) as Button
+	var lamp := LineSignal.new()
+	lamp.name = "TrainingLamp"
+	button.add_child(lamp)
+	lamp.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	lamp.offset_left = -28.0
+	lamp.offset_right = -12.0
+	lamp.offset_top = -11.0
+	lamp.set_active(beckon)
 
 
 func set_utility_disabled(disabled: bool) -> void:
