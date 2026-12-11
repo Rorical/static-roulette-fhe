@@ -400,8 +400,14 @@ export class DuelSession {
       log.topics[1] && BigInt(log.topics[1]) === this.gameId);
     this.emitLifecycle(view, block.timestamp);
     const changed = !sameView(this.shown, view);
-    if (sameView(this.shown, parent) && blockLogs?.length === logs.length &&
-        blockLogs.every((log) => log.transactionHash === receipt.hash)) {
+    const blockMatches = blockLogs?.length === logs.length &&
+      blockLogs.every((log) => log.transactionHash === receipt.hash);
+    // Block logs often miss the one-second window. A PvE game only moves through this
+    // session, so its receipt is enough unless the block shows another writer. Without
+    // this, a hit healed in the same settlement collapses into a snapshot with no hurt.
+    const receiptSuffices = this.mode === "pve" &&
+      !blockLogs?.some((log) => log.transactionHash !== receipt.hash);
+    if (sameView(this.shown, parent) && (blockMatches || receiptSuffices)) {
       this.emitUpdate(view, block, logs);
     } else {
       this.emitSnapshot(view, block);

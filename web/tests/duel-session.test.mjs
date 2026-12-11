@@ -342,3 +342,28 @@ test("spent-label retries share the restoration worker without overlapping priva
   await session.restoring;
   assert.equal(spent.mock.callCount(), 1);
 });
+
+for (const [mode, replays] of [["pve", true], ["pvp", false]]) {
+  test(`a ${mode} receipt ${replays ? "replays" : "snapshots"} when the block logs miss their window`, async (t) => {
+    const block = { number: 13, timestamp: 101, hash: freshHash };
+    const receipt = { status: 1, blockNumber: 13, blockHash: freshHash, hash: cachedHash, logs: [{
+      ...arena.interface.encodeEventLog(arena.interface.getEvent("SanityChanged"), [gameId, 1, 4]),
+      address: arena.target, transactionHash: cachedHash, index: 0, blockNumber: 13,
+    }] };
+    const emitUpdate = t.mock.fn();
+    const emitSnapshot = t.mock.fn();
+    const session = new DuelSession(
+      "", { getBlock: async () => block }, arena, arena.target, mode, owner, { address: owner }, {},
+      () => {}, () => {}, () => true, () => {},
+    );
+    Object.assign(session, {
+      gameId, shown: expired, lastBlock: { number: 12, timestamp: 100, hash: cachedHash },
+      readView: async () => ({ ...expired, sanity: [3, 4] }), isCanonical: async () => true,
+      animationLogs: async () => undefined, emitLifecycle() {}, syncProgress() {}, trackRolls() {},
+      emitUpdate, emitSnapshot,
+    });
+    await session.applyReceipt(receipt);
+    assert.equal(emitUpdate.mock.callCount(), replays ? 1 : 0);
+    assert.equal(emitSnapshot.mock.callCount(), replays ? 0 : 1);
+  });
+}
