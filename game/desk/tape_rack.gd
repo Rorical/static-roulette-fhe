@@ -19,6 +19,7 @@ var _spent_cassettes: Dictionary[Tape, Cassette] = {}
 var _home_cells: Dictionary[Tape, int] = {}
 var _spent_count := 0
 var _tape_in_deck: Tape
+var _committed_tape: Tape
 var _lid_motion: Tween
 var _key_motion: Dictionary[Node3D, Tween] = {}
 var _key_rest: Dictionary[Node3D, float] = {}
@@ -35,6 +36,7 @@ var _key_rest: Dictionary[Node3D, float] = {}
 ## sorted by kind, so they tell how many of each there are and nothing about
 ## the order.
 func load_round(tapes: Array[Tape], contaminated_count := -1, reveal := true) -> void:
+	stop_committed_play()
 	for cassette in _cassette_parent.get_children():
 		cassette.queue_free()
 	_cassettes.clear()
@@ -107,9 +109,28 @@ func _place(cassette: Cassette, location: Vector3, animate: bool) -> void:
 		cassette.position = location
 
 
+## The tape is already loaded at turn start. Engage the transport without
+## touching the cassette marking or spending the tape.
+func commit_play() -> void:
+	if _tape_in_deck == null:
+		return
+	press_key(&"KeyPlay")
+	_committed_tape = _tape_in_deck
+	_cassettes[_committed_tape].set_spinning(true)
+
+
+func stop_committed_play() -> void:
+	if _cassettes.has(_committed_tape):
+		_cassettes[_committed_tape].set_spinning(false)
+	_committed_tape = null
+
+
 ## Presses play: shows what the tape is and spins its reels.
 func play(tape: Tape) -> void:
-	press_key(&"KeyPlay")
+	if _committed_tape == tape:
+		_committed_tape = null
+	else:
+		press_key(&"KeyPlay")
 	var cassette := _cassettes[tape]
 	cassette.show_marking(Cassette.marking_of(tape))
 	cassette.set_spinning(true)

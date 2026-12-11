@@ -11,6 +11,7 @@ var awaiting_move := false
 var _materials: Dictionary[Material, ShaderMaterial] = {}
 var _interference: Tween
 var _head_rest: Vector3
+var _chest_rest_z: float
 var _seconds := 0.0
 
 @onready var _chest: Node3D = $Listener/Chest
@@ -32,6 +33,7 @@ func _ready() -> void:
 	headphones.position = Vector3(0.0, 0.044, -0.012)
 	headphones.scale = Vector3(1.16, 0.97, 1.13)
 	_head_rest = _head.rotation
+	_chest_rest_z = _chest.position.z
 	set_process(false)
 
 
@@ -62,8 +64,10 @@ func _set_interference(strength: float) -> void:
 func _process(delta: float) -> void:
 	_seconds += delta
 	var breath := sin(_seconds * 2.1)
+	var lean := 0.018 if awaiting_move else 0.0
+	_chest.position.z = lerpf(_chest.position.z, _chest_rest_z + lean, 1.0 - exp(-delta * 3.0))
 	_chest.position.y = breath * 0.006
 	_chest.rotation.z = sin(_seconds * 0.78) * 0.011
-	var bow := 0.16 if awaiting_move else -0.04
+	var bow := 0.22 if awaiting_move else -0.04
 	var tilt := Vector3(bow, sin(_seconds * 0.49) * 0.13, sin(_seconds * 1.36) * 0.055)
 	_head.rotation = _head.rotation.lerp(_head_rest + tilt, 1.0 - exp(-delta * 3.0))

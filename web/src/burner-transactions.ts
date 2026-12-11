@@ -28,6 +28,7 @@ export class BurnerTransactions {
   async submit(
     duel: Contract, intent: BurnerIntent, args: unknown[], gasLimit: bigint, block: FeeBlock,
     game: NonNullable<PendingTransaction["game"]>,
+    onBroadcast?: () => void,
   ): Promise<TransactionReceipt | null> {
     const started = performance.now();
     const [request, nonce, fees] = await Promise.all([
@@ -50,6 +51,7 @@ export class BurnerTransactions {
     let nonceError = false;
     try {
       await timed(intent + ".broadcast", this.journal.broadcast(signed, pending.hash));
+      onBroadcast?.();
     } catch (error) {
       nonceError = isNonceError(error);
       if (nonceError) this.invalidateNonce();

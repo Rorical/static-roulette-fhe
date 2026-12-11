@@ -34,6 +34,8 @@ var _loaded_round := 0
 var _moves: ItemMoves
 var _action_token := 0
 var _headphone_motion: Tween
+var _committed_item: ItemProp
+var _pickup: Tween
 var _headphone_rest: Array[Transform3D] = []
 
 @onready var _lamp_light: SpotLight3D = $LampLight
@@ -125,6 +127,9 @@ func play_action(action: DuelAction, side: int, tape: Tape, destroyed_item: int)
 	match action.kind:
 		DuelAction.Kind.USE_ITEM:
 			var prop := _trays[side].take(action.item)
+			if is_instance_valid(_committed_item) and prop == _committed_item:
+				_pickup.kill()
+				_committed_item = null
 			var target: ItemProp = null
 			if destroyed_item != NO_ITEM:
 				target = _trays[1 - side].take(destroyed_item)
@@ -140,7 +145,31 @@ func play_action(action: DuelAction, side: int, tape: Tape, destroyed_item: int)
 			await _play_through_headphones(token, tape, side)
 
 
+
+func commit_action(action: DuelAction) -> void:
+	if action.kind != DuelAction.Kind.USE_ITEM:
+		_rack.commit_play()
+		return
+	_committed_item = _trays[PLAYER_SIDE].peek(action.item)
+	if _committed_item:
+		_pickup = create_tween()
+		_pickup.tween_property(_committed_item, "position:y", 0.085, 0.22).set_trans(Tween.TRANS_CUBIC)
+
+
+func release_commitment() -> void:
+	_rack.stop_committed_play()
+	if _pickup:
+		_pickup.kill()
+	if is_instance_valid(_committed_item):
+		_committed_item.position.y = 0.0
+	_committed_item = null
+
+
+func deck_point() -> Vector3:
+	return _rack.deck_point()
+
 func cancel_action() -> void:
+	release_commitment()
 	_action_token += 1
 	_moves.cancel()
 	_speaker.reset_motion()

@@ -104,6 +104,39 @@ function settlementFixture(t, {
   return { session, emit, submit, publicValues, applyReceipt };
 }
 
+test("the transport switches from decryption to return only after the proof arrives", async (t) => {
+  const { session, emit, submit } = settlementFixture(t);
+  let sign;
+  session.decryption.publicValues = () => new Promise((resolve) => { sign = resolve; });
+  const settling = session.progress();
+  const stages = () => emit.mock.calls.map(({ arguments: [packet] }) => packet).filter(({ type }) => type === "progress");
+  assert.deepEqual(stages().map(({ stage }) => stage), ["kms"]);
+  assert.equal(submit.mock.callCount(), 0);
+  sign({ abiEncodedClearValues: "0x00", decryptionProof: "0x01" });
+  await settling;
+  const [kms, rx] = stages();
+  assert.equal(kms.side, 0);
+  assert.equal(rx.stage, "rx");
+  assert(rx.startedAt > kms.startedAt);
+  session.resetProgress();
+  assert.equal(stages().at(-1).stage, "clear");
+});
+
+test("a recovered broadcast preserves the journal time and ignores another game's write", (t) => {
+  const { session, emit } = settlementFixture(t);
+  session.seat = 0;
+  const unseenSince = Date.now() - 9000;
+  const pending = { intent: "play", unseenSince, game: { contract: arena.target, id: "8" } };
+  session.showRecovery(pending);
+  assert.equal(emit.mock.callCount(), 0);
+  session.showRecovery({ ...pending, game: { ...pending.game, id: gameId.toString() } });
+  const [packet] = emit.mock.calls[0].arguments;
+  assert.deepEqual(packet, {
+    type: "progress", mode: "pvp", gameId: "7", stage: "block", side: 0,
+    startedAt: unseenSince, expectedMs: 12_000,
+  });
+});
+
 test("the acting seat settles a play immediately", async (t) => {
   const { session, submit, publicValues } = settlementFixture(t);
   assert.equal(await session.progress(), true);

@@ -1,8 +1,10 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://desk/tape_rack.gd" id="1_script"]
 [ext_resource type="PackedScene" path="res://models/tape_deck.glb" id="2_deck"]
 [ext_resource type="PackedScene" path="res://models/tape_tray.glb" id="3_tray"]
+
+[ext_resource type="Script" path="res://desk/transport_readout.gd" id="4_transport"]
 
 [node name="TapeRack" type="Node3D"]
 script = ExtResource("1_script")
@@ -16,3 +18,8 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.57, 0, 0.08)
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.57, 0, -0.17)
 
 [node name="Cassettes" type="Node3D" parent="."]
+
+[node name="TransportReadout" type="Node3D" parent="."]
+position = Vector3(0, 0.106, -0.181)
+rotation = Vector3(-0.82, 0, 0)
+script = ExtResource("4_transport")

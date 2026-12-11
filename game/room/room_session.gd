@@ -3,7 +3,7 @@ extends Node
 
 const INDEPENDENT := ["loadLeaderboard", "loadAchievements", "copyInvite"]
 const ENTRY_COMMANDS := ["startPve", "enterQueue", "createPrivate", "joinPrivate"]
-const DESK_PACKETS := ["match", "state", "clock", "spent", "knowledge", "stake", "payout", "roll"]
+const DESK_PACKETS := ["match", "state", "clock", "spent", "knowledge", "stake", "payout", "roll", "progress"]
 const DeskStations := preload("res://room/desk_stations.gd")
 
 # Fixtures replace these before mounting the main scene.
@@ -121,6 +121,8 @@ func _receive(message: Dictionary) -> void:
 					_settling = true
 		"idle", "error":
 			var command: String = message.command
+			if command == _pending or command in ["observe", "settle", "recover"]:
+				_director.finish_transport(command, message.type == "error")
 			if command == _pending:
 				origin = _origin
 				_pending = ""
@@ -168,6 +170,9 @@ func _deliver(message: Dictionary, origin: String) -> void:
 			return
 		if message.type != "match" and _lobby.desk_token_for(message.mode, message.gameId) == -1:
 			return
+		if message.type == "progress":
+			_director.receive_chain_message(message)
+			return
 		_lobby.receive_message(message)
 		_terminal.apply_message(message)
 		if message.type in ["state", "clock", "spent", "knowledge"] \
@@ -214,7 +219,7 @@ func _refresh_controls() -> void:
 	var inspecting := _terminal_open or _manual_open or _archive_open or _training
 	_terminal.set_wallet_blocked(busy or recovering)
 	_archive.set_claim_blocked(busy or recovering)
-	_lobby.set_bridge_status(busy, _stage if busy else "")
+	_lobby.set_bridge_status(busy, _stage if busy else "", _director.has_transport())
 	_director.set_controls(_funded, busy or inspecting or _lobby.desk_blocked())
 	_manual.is_enabled = not (_terminal_open or _archive_open or _training)
 

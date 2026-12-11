@@ -33,6 +33,8 @@ func _init() -> void:
 	_save("hook_throw", _hook_throw(), 0.7)
 	_save("knob_crank", _knob_crank(), 0.55)
 	_save("earplug_squish", _earplug_squish(), 0.6)
+	_save("transport_loop", _transport_loop(), 0.6)
+	_save("turn_return", _turn_return(), 0.55)
 	quit()
 
 
@@ -50,6 +52,32 @@ func _ambience() -> PackedFloat32Array:
 		var hum := sin(TAU * 50.0 * time) + 0.6 * sin(TAU * 100.0 * time) + 0.35 * sin(TAU * 150.0 * time)
 		var breathing := 1.0 + 0.25 * sin(TAU * time / seconds)
 		samples[index] = hum * 0.35 + hiss[index] * 0.5 * breathing
+	return samples
+
+
+## A motor and unmodulated tape hiss under the transport relays.
+func _transport_loop() -> PackedFloat32Array:
+	var seconds := 2.0
+	var samples := _silence(seconds)
+	var hiss := _looping(_high_pass(_noise(seconds + 0.25), 1500.0), samples.size())
+	for index in samples.size():
+		var time := float(index) / SAMPLE_RATE
+		var flutter := 0.24 * sin(TAU * 3.5 * time)
+		var motor := sin(TAU * 105.0 * time + flutter) + 0.22 * sin(TAU * 210.0 * time)
+		samples[index] = motor * 0.25 + hiss[index] * 0.38
+	return samples
+
+
+## The transport gives a short two-note cue when its controls rearm.
+func _turn_return() -> PackedFloat32Array:
+	var samples := _silence(0.29)
+	for note in 2:
+		var pulse := _silence(0.14)
+		for index in pulse.size():
+			var time := float(index) / SAMPLE_RATE
+			pulse[index] = sin(TAU * (540.0 + note * 180.0) * time)
+		_fade(pulse, 0.012, 0.075)
+		_add(samples, pulse, note * 0.10, 1.0)
 	return samples
 
 

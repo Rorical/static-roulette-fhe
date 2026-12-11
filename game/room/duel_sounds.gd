@@ -3,6 +3,8 @@ extends Node
 ## Every sound of a duel. Nothing here is positional: how a tape sounds
 ## depends on whether it is aimed at the player, not on where it sits.
 
+const TRANSPORT_LOOP := preload("res://audio/transport_loop.wav")
+const TURN_RETURN := preload("res://audio/turn_return.wav")
 const AMBIENCE := preload("res://audio/ambience.wav")
 const WHITE_NOISE := preload("res://audio/white_noise.wav")
 const CONTAMINATED := preload("res://audio/contaminated.wav")
@@ -30,6 +32,8 @@ const ITEM_SOUNDS: Dictionary[Item.Type, AudioStream] = {
 const AWAY_BUS := &"Away"
 ## What escapes from headphones on someone else's head: thin and faint.
 const LEAK_BUS := &"Leak"
+
+var _transport: AudioStreamPlayer
 
 
 func _ready() -> void:
@@ -77,9 +81,36 @@ func play_overload_alarm() -> void:
 	_play(OVERLOAD_ALARM, -4.0)
 
 
+func play_relay() -> void:
+	_play(BUTTON_CLICK, -10.0)
+
+
+func play_turn_return() -> void:
+	_play(TURN_RETURN, -9.0)
+
+
+func set_transport(active: bool, from_far_seat: bool) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if not active:
+		if _transport:
+			_transport.stop()
+		return
+	if not _transport:
+		_transport = AudioStreamPlayer.new()
+		_transport.stream = TRANSPORT_LOOP
+		add_child(_transport)
+	_transport.bus = AWAY_BUS if from_far_seat else &"Master"
+	_transport.volume_db = -17.0 if from_far_seat else -21.0
+	if not _transport.playing:
+		_transport.play()
+
+
 func stop_duel_effects() -> void:
 	for player: AudioStreamPlayer in get_children():
-		if player.stream != AMBIENCE:
+		if player == _transport:
+			player.stop()
+		elif player.stream != AMBIENCE:
 			player.stop()
 			player.queue_free()
 

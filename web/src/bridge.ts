@@ -114,6 +114,7 @@ export function createBridge() {
             await chain.prepare();
             await chain.resume(resumeMode);
           } catch (error) {
+            if (chain.walletGeneration === generation) chain.resetProgress();
             report("recover", error);
           }
         });
@@ -138,8 +139,12 @@ export function createBridge() {
         await execute(chain);
         if (accountBound && chain.walletGeneration !== generationAtDispatch) throw new InterfaceError("ERR_WALLET_CHANGED");
       });
-    })().then(() => emit({ type: "idle", command })).catch((error: unknown) => report(command, error))
-      .finally(() => { commandRunning = false; });
+    })().then(() => emit({ type: "idle", command })).catch((error: unknown) => {
+      const advancesDesk = ["play", "useItem", "resume", "connectWallet", "fund",
+        "startPve", "startGame", "enterQueue", "cancelQueue", "createPrivate", "joinPrivate"].includes(command);
+      if (advancesDesk && (!accountBound || session?.walletGeneration === generationAtDispatch)) session?.resetProgress();
+      report(command, error);
+    }).finally(() => { commandRunning = false; });
   }
 
   const onWalletChange = () => {
@@ -166,6 +171,7 @@ export function createBridge() {
     const chain = session;
     chain?.retryReads();
     if (!chain || commandRunning || background || (!walletChanged && !chain.observing)) return;
+    const generation = chain.walletGeneration;
     background = navigator.locks?.request(LOCK, { ifAvailable: true }, async (lock) => {
       if (!lock) return;
       if (walletChanged) {
@@ -174,7 +180,10 @@ export function createBridge() {
         await chain.resume(undefined, false);
       }
       if (await chain.observe()) emit({ type: "idle", command: "observe" });
-    }).then(() => {}).catch((error: unknown) => report("observe", error)).finally(() => { background = undefined; });
+    }).then(() => {}).catch((error: unknown) => {
+      if (chain.walletGeneration === generation) chain.resetProgress();
+      report("observe", error);
+    }).finally(() => { background = undefined; });
   }, 1_500);
 
   return {

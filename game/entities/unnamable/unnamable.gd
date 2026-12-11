@@ -33,6 +33,7 @@ var eyes: Array[UnnamableEye] = []
 
 var _resting_scale: Vector3
 var _recoil: Tween
+var _listening := false
 
 @onready var _tentacles: MeshInstance3D = $Tentacles
 @onready var _eye_parent: Node3D = $Eyes
@@ -70,6 +71,16 @@ func show_remote(is_remote: bool) -> void:
 
 func show_remote_wait(is_waiting: bool) -> void:
 	_remote.awaiting_move = is_waiting
+
+
+## The pupils settle on the tape well while the entity listens for its signal.
+func listen_to(point: Variant) -> void:
+	var listening := point != null
+	if listening == _listening:
+		return
+	_listening = listening
+	for eye in eyes:
+		eye.listen_to(point)
 
 
 ## Recoils from a hit: the mass clenches and every eye shuts.

@@ -18,6 +18,7 @@ var radius: float:
 var _rng := RandomNumberGenerator.new()
 var _gaze := Vector3.BACK
 var _wander_offset := Vector3.ZERO
+var _listen_point: Variant
 var _seconds_to_saccade := 0.0
 var _lid := 1.0
 var _resting_lid := 1.0
@@ -52,6 +53,14 @@ func release_stare() -> void:
 		_seconds_to_saccade = 0.0
 
 
+func listen_to(point: Variant) -> void:
+	_listen_point = point
+	if point != null:
+		_pupil_goal = 0.24
+	else:
+		_seconds_to_saccade = 0.0
+
+
 ## Squeezes shut at once, then opens again as from a blink.
 func wince() -> void:
 	_seconds_to_blink = 0.0
@@ -62,7 +71,10 @@ func _update_gaze(delta: float) -> void:
 	if _seconds_to_saccade <= 0.0:
 		_start_saccade()
 
-	var wanted := to_local(look_target.global_position + _wander_offset).normalized()
+	var target: Vector3 = _listen_point if _listen_point != null else look_target.global_position + _wander_offset
+	if _listen_point != null:
+		_pupil_goal = 0.24 + sin(Time.get_ticks_msec() * 0.002) * 0.06
+	var wanted := to_local(target).normalized()
 	var angle_off_axis := Vector3.BACK.angle_to(wanted)
 	if angle_off_axis > MAX_GAZE_ANGLE:
 		wanted = Vector3.BACK.slerp(wanted, MAX_GAZE_ANGLE / angle_off_axis)

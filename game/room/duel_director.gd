@@ -36,6 +36,11 @@ var _funded := false
 var _blocked := true
 var _desk_has_input := false
 var _verdict_shown := false
+var _transport := TransportProgress.new()
+var _local_seat := 0
+var _return_cue := false
+
+@onready var _readout: TransportReadout = desk.get_node("TapeRack/TransportReadout")
 
 
 func _ready() -> void:
@@ -124,7 +129,10 @@ func _claim_timeout() -> void:
 func _send_chain_action(action: DuelAction) -> void:
 	if not _desk_has_input:
 		return
-	sounds.play_button_click()
+	_desk_has_input = false
+	desk.commit_action(action)
+	_transport.commit(_local_seat, Time.get_ticks_msec())
+	_refresh_transport(true)
 	if action.kind == DuelAction.Kind.USE_ITEM:
 		command_requested.emit("useItem", [int(action.item)])
 	else:
@@ -132,6 +140,9 @@ func _send_chain_action(action: DuelAction) -> void:
 
 
 func clear_desk() -> void:
+	_transport.bind("", "")
+	_return_cue = false
+	_refresh_transport(false)
 	_desk_token += 1
 	_messages.clear()
 	_desk_has_input = false
@@ -151,6 +162,17 @@ func clear_desk() -> void:
 
 
 func receive_chain_message(message: Dictionary) -> void:
+	if message.type == "match":
+		_transport.bind(message.mode, message.gameId)
+		_local_seat = int(message.seat)
+		_refresh_transport(false)
+	elif message.type == "progress":
+		var previous := _transport.stage
+		var previous_side := _transport.side
+		if _transport.apply(message, int(Time.get_unix_time_from_system() * 1000.0), Time.get_ticks_msec()):
+			_refresh_transport(previous != _transport.stage or previous_side != _transport.side)
+			_update_chain_desk()
+		return
 	_messages.append(message)
 	if message.type in ["clock", "state", "match"]:
 		_update_chain_desk()
@@ -159,7 +181,43 @@ func receive_chain_message(message: Dictionary) -> void:
 			turn_clock.revoke_turn()
 
 
+func has_transport() -> bool:
+	return not _transport.stage.is_empty()
+
+
+func finish_transport(command: String, failed: bool) -> void:
+	if command not in ["play", "useItem", "resume", "observe", "recover", "connectWallet", "fund",
+		"startPve", "startGame", "enterQueue", "cancelQueue", "createPrivate", "joinPrivate"]:
+		return
+	if failed or (command in ["play", "useItem"] and _transport.stage == "tx"):
+		_transport.clear()
+		_refresh_transport(false)
+	if failed:
+		_return_cue = false
+		desk.release_commitment()
+	elif _transport.stage.is_empty() and not _replaying and _messages.is_empty():
+		desk.release_commitment()
+
+
+func _refresh_transport(click: bool) -> void:
+	var active := not _transport.stage.is_empty()
+	var remote := active and _transport.side != _local_seat
+	_return_cue = _return_cue or active
+	if click and active:
+		sounds.play_relay()
+	sounds.set_transport(active, remote)
+	entity.listen_to(desk.deck_point() if remote and _transport.stage == "kms" and not _chain.is_pvp else null)
+	_draw_transport(Time.get_ticks_msec())
+
+
+func _draw_transport(ticks: int) -> void:
+	_readout.show_progress(_transport.stage, _transport.side != _local_seat,
+		_transport.elapsed_ms(ticks), _transport.expected_ms, _transport.overdue(ticks), ticks)
+
+
 func _process(_delta: float) -> void:
+	if not _transport.stage.is_empty():
+		_draw_transport(Time.get_ticks_msec())
 	if not _replaying and not _messages.is_empty():
 		_replay_messages()
 
@@ -180,6 +238,8 @@ func _replay_messages() -> void:
 			"spent", "knowledge":
 				_apply_snapshot_labels(message)
 	_replaying = false
+	if _transport.stage.is_empty():
+		desk.release_commitment()
 	_update_chain_desk()
 
 
@@ -210,7 +270,7 @@ func _set_chain(source: ChainDuelSource) -> void:
 
 
 func _can_use_desk() -> bool:
-	return not _blocked and not _replaying and _messages.is_empty() and _funded
+	return not _blocked and not _replaying and _messages.is_empty() and _funded and not has_transport()
 
 
 func _update_chain_desk() -> void:
@@ -218,7 +278,14 @@ func _update_chain_desk() -> void:
 	_desk_has_input = active and _chain.has_local_session and _chain.can_act \
 		and (not _chain.is_pvp or turn_clock.has_time_left())
 	var opponents_turn := turn_clock.turn_open and _chain.duel.active_side == Desk.ENTITY_SIDE
-	entity.show_remote_wait(_chain.is_pvp and opponents_turn)
+	var peer_acting := _chain.is_pvp and (opponents_turn \
+		or (not _transport.stage.is_empty() and _transport.side != _local_seat))
+	entity.show_remote_wait(peer_acting)
+	_return_cue = _return_cue or peer_acting
+	if _return_cue and not _replaying and _messages.is_empty() and _transport.stage.is_empty() \
+		and _chain.can_act and _chain.has_local_session:
+		_return_cue = false
+		sounds.play_turn_return()
 	turn_clock.can_claim = active and opponents_turn
 	if not _replaying:
 		desk.show_duel(_chain.duel, _desk_has_input)
@@ -230,9 +297,10 @@ func _replay_state(message: Dictionary) -> void:
 	var token := _desk_token
 	camera.release_focus()
 	if _chain.is_pvp:
-		entity.show_remote_wait(false)
 		turn_clock.revoke_turn()
 	if message.spent != null:
+		if int(message.view.pending) == 0:
+			desk.release_commitment()
 		var reveal := _chain.duel.round_number != int(message.view.roundNumber)
 		_chain.restore(message.view, message.knowledge, message.spent)
 		if reveal and _chain.duel.winner == Duel.NO_WINNER:

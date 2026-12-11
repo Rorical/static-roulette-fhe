@@ -4,7 +4,8 @@ import { Pending, Status, pendingHandles, rollPurposes, toView, type GameView, t
 import { Decryption } from "./decryption";
 import { InterfaceError, withDeadline } from "./deadline";
 import { DuelHistory } from "./duel-history";
-import { timed, timing } from "./timing";
+import { timed, timing, waitEstimates, type ProgressStage } from "./timing";
+import type { PendingTransaction } from "./transaction-journal";
 
 export const DEAL_GAS = 12_000_000n;
 const PLAY_GAS = 1_000_000n;
@@ -42,6 +43,8 @@ export class DuelSession {
   private rollReading = false;
   private spentRestore?: SpentRestore;
   private spentReading = false;
+  private transport?: { stage: ProgressStage; side: number; key?: string };
+  private progressStartedAt = 0;
   private pendingObserved?: { seed: GameView["pendingSeed"]; since: number };
 
   constructor(
@@ -112,6 +115,8 @@ export class DuelSession {
     this.rollTarget = undefined;
     this.matchKey = undefined;
     this.queueKey = undefined;
+    this.transport = undefined;
+    this.progressStartedAt = 0;
     this.emit({ type: "deskReset" });
   }
 
@@ -138,9 +143,15 @@ export class DuelSession {
       if (view.session[this.seat] !== this.burner.address) throw new InterfaceError("ERR_SESSION_KEY");
       const gas = method === "play" ? PLAY_GAS : ITEM_GAS;
       this.warm();
-      const receipt = await this.submit(method, [this.gameId, argument], gas, block);
+      this.emitProgress("tx", this.seat);
+      const receipt = await this.submit(method, [this.gameId, argument], gas, block,
+        () => this.emitProgress("block", this.seat));
       if (receipt?.status !== 1) {
-        if ((await this.refresh()).changed) return;
+        const latest = await this.refresh();
+        if (latest.changed) {
+          if (this.transport?.stage === "tx" || this.transport?.stage === "block") this.resetProgress();
+          return;
+        }
         throw new InterfaceError("ERR_TX_FAILED");
       }
       await this.progress((await timed("receipt.apply", this.applyReceipt(receipt))).view);
@@ -170,8 +181,7 @@ export class DuelSession {
     if (this.mode === "pve") return true;
     const seat = view.owner.indexOf(this.owner);
     if (seat === -1) return false;
-    // The joining guest publishes the initial commitment before the first turn is drawn.
-    const actor = view.pending === Pending.Start ? 1 : view.activeSide;
+    const actor = this.pendingActor(view);
     if (seat === actor) return true;
     const now = performance.now();
     if (this.pendingObserved?.seed !== view.pendingSeed) {
@@ -189,6 +199,7 @@ export class DuelSession {
       this.emit({ type: "waiting", command: "settle", stage: this.mode === "pve" && view.activeSide === 1 ? "entity" : "deck" });
       if (view.pending) {
         // getGame carries every handle in the verifier's order, including Arena deposits.
+        this.emitProgress("kms", this.pendingActor(view), view.pendingSeed);
         const handles = pendingHandles(view);
         let block = this.lastBlock!;
         const [proof] = await Promise.all([
@@ -203,21 +214,55 @@ export class DuelSession {
           }
           block = latest.block;
         }
+        this.emitProgress("rx", this.pendingActor(view), view.pendingSeed);
         view = await this.settle("resolve", [this.gameId, proof.abiEncodedClearValues, proof.decryptionProof], block);
       } else {
+        this.emitProgress("rx", view.activeSide);
         view = await this.settle("advanceEntity", [this.gameId], this.lastBlock!);
       }
     }
     return progressed;
   }
 
+  private pendingActor(view: GameView): number {
+    // The guest publishes the initial commitment before Arena draws the first turn.
+    return view.pending === Pending.Start && this.mode === "pvp" ? 1 : view.activeSide;
+  }
+
+  private emitProgress(stage: ProgressStage, side: number, key?: string, startedAt = Date.now()): void {
+    if (!this.isConnected() || !this.gameId || side < 0 || side > 1) return;
+    if (this.transport?.stage === stage && this.transport.side === side && this.transport.key === key) return;
+    this.transport = stage === "clear" ? undefined : { stage, side, key };
+    // Stages can change in the same millisecond on cached reads.
+    this.progressStartedAt = Math.max(startedAt, this.progressStartedAt + 1);
+    this.emit({ type: "progress", mode: this.mode, gameId: this.gameId.toString(),
+      stage, side, startedAt: this.progressStartedAt, expectedMs: waitEstimates[stage] });
+  }
+
+  showRecovery(pending: PendingTransaction): void {
+    if (pending.game?.id !== this.gameId.toString() || pending.game.contract !== this.address) return;
+    const startedAt = pending.unseenSince;
+    if (pending.intent === "play" || pending.intent === "useItem") {
+      this.emitProgress("block", this.seat, undefined, startedAt);
+    } else if (this.shown?.pending && this.shown.pendingSeed === pending.game.pendingSeed && pending.intent === "resolve") {
+      this.emitProgress("rx", this.pendingActor(this.shown), this.shown.pendingSeed, startedAt);
+    } else if (pending.intent === "advanceEntity") {
+      this.emitProgress("rx", 1, undefined, startedAt);
+    }
+  }
+
+  resetProgress(): void {
+    if (this.transport) this.emitProgress("clear", this.transport.side);
+  }
+
   private submit(
     intent: Parameters<BurnerTransactions["submit"]>[1], args: unknown[], gas: bigint, block: FeeBlock,
+    onBroadcast?: () => void,
   ) {
     if (!this.isConnected()) throw new InterfaceError("ERR_NO_WALLET");
     return this.transactions.submit(this.duel, intent, args, gas, block, {
       contract: this.address, id: this.gameId.toString(), pendingSeed: this.shown?.pendingSeed,
-    });
+    }, onBroadcast);
   }
 
   private async settle(
@@ -322,7 +367,9 @@ export class DuelSession {
       return this.refresh();
     }
     timing("receipt.view", started);
-    if (this.mode === "pve" && view.pending && view.status === Status.Playing) {
+    const prefetch = this.mode === "pve" && view.pending && view.status === Status.Playing;
+    const decryptStartedAt = Date.now();
+    if (prefetch) {
       // Start decryption while optional animation data is still in flight.
       void this.decryption.publicValues(pendingHandles(view)).catch(() => {});
     }
@@ -337,6 +384,7 @@ export class DuelSession {
     } else {
       this.emitSnapshot(view, block);
     }
+    if (prefetch) this.emitProgress("kms", this.pendingActor(view), view.pendingSeed, decryptStartedAt);
     this.lastBlock = block;
     this.trackRolls(block, number - 1);
     return { view, changed };
@@ -468,6 +516,12 @@ export class DuelSession {
     if (this.seat === -1 || !view.roundNumber) return;
     const identity = { mode: this.mode, gameId: this.gameId.toString() };
     this.emit({ type: "state", ...identity, view, chainTime, events, knowledge, spent });
+    if (view.status !== Status.Playing || (!view.pending && (this.mode === "pvp" || view.activeSide === this.seat))) {
+      this.resetProgress();
+    } else if (this.mode === "pvp" && view.pending && this.pendingActor(view) !== this.seat) {
+      // A peer's private decryption and broadcasts are invisible until confirmed here.
+      this.emitProgress("peer", this.pendingActor(view), view.pendingSeed);
+    }
     if (view.status === Status.Finished || (this.mode === "pve" && view.roundNumber === 1)) this.revealAmounts(this, view);
   }
 

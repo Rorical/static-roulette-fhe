@@ -526,3 +526,93 @@ func test_recovered_claim_refreshes_only_the_owning_wallet() -> void:
 	await _frames()
 	check_equal(_archive._items.get(4, {}).get("tokenId"), "57", "the archive shows the recovered token")
 	await _unmount()
+
+
+func _transport(stage: String, age_ms := 0, side := 0, mode := "pve") -> void:
+	_bridge.push({
+		"type": "progress", "gameId": GAME_ID, "mode": mode, "stage": stage, "side": side,
+		"startedAt": int(Time.get_unix_time_from_system() * 1000.0) - age_ms, "expectedMs": 5000,
+	})
+
+
+func test_transport_resumes_mid_wait_and_resets_with_the_desk_and_wallet() -> void:
+	_mount()
+	_wallet()
+	_bridge.complete("resume")
+	await _frames()
+	_lobby._request("resume")
+	_identity("pve", 0)
+	_state("pve", 1, 2, true, [], false, {"pending": 2})
+	_transport("kms", 2400, 1)
+	await _animate(4.2)
+	check_equal(_director._transport.stage, "kms", "resume shows the current stage")
+	check(_director._transport.elapsed_ms(Time.get_ticks_msec()) >= 2400, "resume preserves elapsed time")
+	check(_director.entity._listening, "entity watches the deck while its decision decrypts")
+	check(not _director._desk_has_input, "pending settlement cannot be played over")
+
+	_bridge.push({"type": "deskReset"})
+	_transport("rx")
+	await _frames()
+	check(not _director.has_transport(), "deskReset rejects packets before a new match")
+	check(not _director.entity._listening, "deskReset releases the entity's gaze")
+
+	_identity("pve", 0)
+	_transport("block")
+	await _frames()
+	check(_director.has_transport(), "the replacement desk can show fresh progress")
+	_wallet(GUEST)
+	_transport("kms", 0, 1)
+	await _frames()
+	check(not _director.has_transport(), "wallet switch clears and rejects the former owner's progress")
+	await _unmount()
+
+
+func test_local_tape_starts_without_outcome_and_error_releases_it() -> void:
+	_mount()
+	_wallet()
+	_bridge.complete("resume")
+	await _frames()
+	_lobby._request("resume")
+	_identity("pve", 0)
+	_state("pve", 0)
+	_bridge.complete("resume")
+	await _animate(4.2)
+	var rack: TapeRack = _director.desk.get_node("TapeRack")
+	var tape := rack._tape_in_deck
+	_director._send_chain_action(DuelAction.play_to_speaker())
+	check_equal(_director._transport.stage, "tx", "the desk responds before a bridge packet")
+	check(rack._cassettes[tape]._is_spinning, "the cassette reels already run")
+	check_equal(rack._cassettes[tape].marking, Cassette.Marking.BLANK, "commitment preserves the sealed marking")
+	check_equal(_director._chain.duel.sides[1].sanity, 1, "no speculative sanity loss")
+
+	_bridge.fail("play")
+	await _frames()
+	check(not _director.has_transport(), "play failure clears the relay")
+	check(not rack._cassettes[tape]._is_spinning, "play failure stops the reels")
+	await _unmount()
+
+
+func test_local_item_lifts_without_applying_its_effect() -> void:
+	_mount()
+	_wallet()
+	_bridge.complete("resume")
+	await _frames()
+	_lobby._request("resume")
+	_identity("pve", 0)
+	var amp := Item.Type.AMP_KNOB
+	_state("pve", 0, 2, true, [], false, {"items": [[amp], []]})
+	_bridge.complete("resume")
+	await _animate(4.2)
+
+	var tray: ItemTray = _director.desk.get_node("PlayerTray")
+	var prop := tray.peek(amp)
+	_director._send_chain_action(DuelAction.use_item(amp))
+	await _animate(0.3)
+	check_equal(_bridge.commands.back(), ["useItem", [amp]], "the pickup submits the selected prop")
+	check(prop.position.y > 0.06, "the knob is visibly lifted during the wait")
+	check_equal(tray.peek(amp), prop, "the tray keeps the same prop until settlement")
+	check(not _director._chain.duel.is_amplified, "the pickup has no speculative effect")
+	_bridge.fail("useItem")
+	await _frames()
+	check_equal(prop.position.y, 0.0, "a failed commitment returns the knob to the tray")
+	await _unmount()

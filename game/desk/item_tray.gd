@@ -39,15 +39,21 @@ func set_state(slot: int, dimmed: bool, clickable: bool) -> void:
 	_props[slot].set_state(dimmed, clickable)
 
 
+func peek(item: Item.Type) -> ItemProp:
+	for prop in _props:
+		if prop.item == item:
+			return prop
+	return null
+
+
 ## Takes the first prop holding `item` off the row, the same one the rules
 ## remove, so it can be acted out. The caller is left to free it.
 func take(item: Item.Type) -> ItemProp:
-	for prop in _props:
-		if prop.item == item:
-			_props.erase(prop)
-			prop.detach()
-			return prop
-	return null
+	var prop := peek(item)
+	if prop:
+		_props.erase(prop)
+		prop.detach()
+	return prop
 
 
 func _add_prop(item: Item.Type, slot: int) -> ItemProp:
