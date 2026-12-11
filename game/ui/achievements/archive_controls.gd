@@ -97,7 +97,7 @@ func update_display(
 
 
 func project(rack: RACK, camera: Camera3D, open: bool) -> void:
-	var unit := size.x / float(get_window().size.x)
+	var unit := size.x / CssWindow.size(get_window()).x
 	var cabinet := rack.face_bounds("Cabinet")
 	if not open:
 		_project_entry(rack, camera, cabinet)

@@ -32,7 +32,7 @@ func _physics_process(_delta: float) -> void:
 		hide()
 		return
 
-	var units := view.size.x / float(get_window().size.x)
+	var units := view.size.x / CssWindow.size(get_window()).x
 	scale = Vector2.ONE * units
 	text = prop.tag_text
 	reset_size()

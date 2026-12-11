@@ -141,7 +141,7 @@ func _button(button: Button, key: String, parent: Control, action: Callable) -> 
 
 
 func _fit() -> void:
-	var window_size := Vector2(get_window().size)
+	var window_size := CssWindow.size(get_window())
 	var canvas := get_viewport().get_visible_rect().size
 	var units := canvas.x / maxf(window_size.x, 1.0)
 	var margin := 20.0 * units

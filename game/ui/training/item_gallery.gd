@@ -123,7 +123,7 @@ func _build_transport(stack: VBoxContainer) -> void:
 
 func _fit() -> void:
 	var canvas := get_viewport().get_visible_rect().size
-	var window := Vector2(get_window().size)
+	var window := CssWindow.size(get_window())
 	var units := canvas.x / maxf(window.x, 1.0)
 	var portrait := window.x < 680.0
 	_body.vertical = portrait

@@ -59,9 +59,9 @@ func offer_return(has_lobby: bool) -> void:
 
 func _fit() -> void:
 	var screen := get_viewport().get_visible_rect().size
-	var units := screen.x / maxf(get_window().size.x, 1.0)
+	var units := screen.x / maxf(CssWindow.size(get_window()).x, 1.0)
 	var margin := 16.0 * units
-	var width_blend := clampf((get_window().size.x - 390.0) / 500.0, 0.0, 1.0)
+	var width_blend := clampf((CssWindow.size(get_window()).x - 390.0) / 500.0, 0.0, 1.0)
 	var font_size := roundi(lerpf(17.0, 22.0, width_blend) * units)
 	_caption.add_theme_font_size_override("font_size", font_size)
 	var line_width := _caption.get_theme_font("font").get_string_size(

@@ -55,7 +55,6 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 stretch = true
-stretch_shrink = 2
 
 [node name="Viewport" type="SubViewport" parent="World"]
 handle_input_locally = false

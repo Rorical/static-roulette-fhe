@@ -191,7 +191,7 @@ func _shortcut_input(event: InputEvent) -> void:
 
 
 func _position_camera() -> void:
-	var frame := Vector2(get_window().size)
+	var frame := CssWindow.size(get_window())
 	_rack.set_compact(frame.aspect() < 0.82)
 	var cabinet := _rack.face_bounds("Cabinet")
 	var height := cabinet.size.y + 0.14

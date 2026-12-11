@@ -5,6 +5,9 @@ const INDEPENDENT := ["loadLeaderboard", "loadAchievements", "copyInvite"]
 const ENTRY_COMMANDS := ["startPve", "enterQueue", "createPrivate", "joinPrivate"]
 const DESK_PACKETS := ["match", "state", "clock", "spent", "knowledge", "stake", "payout", "roll", "progress"]
 const DeskStations := preload("res://room/desk_stations.gd")
+## Desktop canvases render the room at full resolution. A portrait phone canvas is several
+## megapixels in layout units, so it keeps the original half-resolution room.
+const FULL_RESOLUTION_WORLD_PIXELS := 1_600_000.0
 
 # Fixtures replace these before mounting the main scene.
 var dispatch: Callable
@@ -59,6 +62,8 @@ func _ready() -> void:
 	_stations.mount(_instruments, $World/Viewport/Camera, _terminal.inspect.bind(true), _archive.open_collection)
 	_archive.cue_changed.connect(_stations.set_unlock)
 	_lobby.open_lobby(str(dispatch.call("inviteGameId", [])) if dispatch.is_valid() else "")
+	_world.resized.connect(_fit_world_resolution)
+	_fit_world_resolution()
 	if dispatch.is_valid():
 		_terminal.reload_leaderboard()
 		_archive.reload_collection()
@@ -227,6 +232,15 @@ func _refresh_controls() -> void:
 func _terminal_changed(open: bool) -> void:
 	_terminal_open = open
 	_sync_inspection()
+	_fit_world_resolution()
+
+
+func _fit_world_resolution() -> void:
+	# The terminal close-up renders at full resolution and restores the room's value itself.
+	if _terminal_open:
+		return
+	var pixels := _world.size.x * _world.size.y
+	_world.stretch_shrink = 1 if pixels <= FULL_RESOLUTION_WORLD_PIXELS else 2
 
 
 func _manual_changed(open: bool) -> void:

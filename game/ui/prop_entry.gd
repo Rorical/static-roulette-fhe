@@ -33,7 +33,7 @@ func project(model: Node3D, camera: Camera3D, shape: AABB) -> void:
 			hide()
 			return
 		bounds = bounds.expand(camera.unproject_position(corner) * scale_to_window)
-	var minimum := 44.0 * frame.x / float(get_window().size.x)
+	var minimum := 44.0 * frame.x / CssWindow.size(get_window()).x
 	var target := bounds.size.max(Vector2.ONE * minimum)
 	var viewport_bounds := Rect2(Vector2.ZERO, frame)
 	var hit := Rect2(bounds.get_center() - target * 0.5, target).intersection(viewport_bounds)

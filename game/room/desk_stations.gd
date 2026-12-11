@@ -51,7 +51,7 @@ func set_unlock(lit: bool) -> void:
 func _process(_delta: float) -> void:
 	if _room_camera == null:
 		return
-	var frame := get_window().size
+	var frame := CssWindow.size(get_window())
 	visible = frame.x < frame.y
 	var seated := enabled and visible and _room_camera.current
 	for entry in _entries:
