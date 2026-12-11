@@ -123,3 +123,100 @@ msgstr "钱包已切换，请确认对局后重试。"
 
 msgid "ERR_WALLET_PENDING"
 msgstr "请先在钱包中确认或取消待处理请求。"
+
+# achievements
+msgid "ACHIEVEMENTS_ARCHIVE"
+msgstr "磁带档案"
+
+msgid "ACHIEVEMENTS_BACK"
+msgstr "返回监听室"
+
+msgid "ACHIEVEMENTS_CLAIM"
+msgstr "领取"
+
+msgid "ACHIEVEMENTS_CLAIMING"
+msgstr "领取中…"
+
+msgid "ACHIEVEMENTS_RETRY"
+msgstr "重试领取"
+
+msgid "ACHIEVEMENTS_EXPLORER"
+msgstr "Etherscan ↗"
+
+msgid "ACHIEVEMENTS_COMMON"
+msgstr "普通"
+
+msgid "ACHIEVEMENTS_UNCOMMON"
+msgstr "少见"
+
+msgid "ACHIEVEMENTS_RARE"
+msgstr "稀有"
+
+msgid "ACHIEVEMENTS_EPIC"
+msgstr "史诗"
+
+msgid "ACHIEVEMENT_FIRST_LISTEN_TITLE"
+msgstr "初次监听"
+
+msgid "ACHIEVEMENT_FIRST_LISTEN_CONDITION"
+msgstr "完成任意一局。"
+
+msgid "ACHIEVEMENT_BANISHED_TITLE"
+msgstr "放逐"
+
+msgid "ACHIEVEMENT_BANISHED_CONDITION"
+msgstr "首次击败实体。"
+
+msgid "ACHIEVEMENT_BY_A_THREAD_TITLE"
+msgstr "一线生机"
+
+msgid "ACHIEVEMENT_BY_A_THREAD_CONDITION"
+msgstr "以恰好 1 点理智获胜。"
+
+msgid "ACHIEVEMENT_STATIC_STORM_TITLE"
+msgstr "静电风暴"
+
+msgid "ACHIEVEMENT_STATIC_STORM_CONDITION"
+msgstr "在触发过载的一局中获胜。"
+
+msgid "ACHIEVEMENT_LONG_NIGHT_TITLE"
+msgstr "漫漫长夜"
+
+msgid "ACHIEVEMENT_LONG_NIGHT_CONDITION"
+msgstr "在第 4 轮或之后获胜。"
+
+msgid "ACHIEVEMENT_STEADY_HAND_TITLE"
+msgstr "稳如磐石"
+
+msgid "ACHIEVEMENT_STEADY_HAND_CONDITION"
+msgstr "最高连胜达到 3 场。"
+
+msgid "ACHIEVEMENT_UNTOUCHABLE_TITLE"
+msgstr "无懈可击"
+
+msgid "ACHIEVEMENT_UNTOUCHABLE_CONDITION"
+msgstr "最高连胜达到 5 场。"
+
+msgid "ACHIEVEMENT_OPEN_LINE_TITLE"
+msgstr "线路接通"
+
+msgid "ACHIEVEMENT_OPEN_LINE_CONDITION"
+msgstr "首次赢得 PvP 对局。"
+
+msgid "ACHIEVEMENT_HIGH_WIRE_TITLE"
+msgstr "走钢丝"
+
+msgid "ACHIEVEMENT_HIGH_WIRE_CONDITION"
+msgstr "在 1,000 CHIP 档位赢得 PvP 对局。"
+
+msgid "ACHIEVEMENT_SIGNAL_STRENGTH_TITLE"
+msgstr "信号强度"
+
+msgid "ACHIEVEMENT_SIGNAL_STRENGTH_CONDITION"
+msgstr "PvP 评分达到 1,300。"
+
+msgid "ACHIEVEMENT_REGULAR_TITLE"
+msgstr "常驻监听员"
+
+msgid "ACHIEVEMENT_REGULAR_CONDITION"
+msgstr "完成 10 局游戏。"
