@@ -225,7 +225,7 @@ export class ChainSession {
       game.view.pendingSeed !== pending.game.pendingSeed);
   }
 
-  async resume(mode?: Mode, progress = true): Promise<void> {
+  async resume(mode?: Mode, progress = true, reopen = false): Promise<void> {
     await this.configure();
     const player = this.player;
     if (!player) {
@@ -233,7 +233,10 @@ export class ChainSession {
       this.emit({ type: "session", funded: false, hasGame: false });
       return;
     }
+    const selected = this.selected(player);
     if (mode) this.select(player, mode);
+    // An explicit resume may come from a lobby that has cleared its copy of the desk.
+    if (reopen && selected === this.selected(player)) selected?.reopen();
     const game = await this.readSession(player);
     if (progress && this.funded(player)) await game?.progress();
   }
@@ -356,7 +359,7 @@ export class ChainSession {
     const current = await game.currentId();
     if (current !== expected || (replacementId !== undefined && replacementId !== expected) ||
         (game.view?.status === Status.Playing && replacementId !== expected)) {
-      await this.resume("pve");
+      await this.resume("pve", true, true);
       return;
     }
     if (expected !== 0n) {
@@ -365,7 +368,7 @@ export class ChainSession {
         throw new InterfaceError("ERR_CHAIN");
       }
       if (status === Status.Playing && replacementId !== expected) {
-        await this.resume("pve");
+        await this.resume("pve", true, true);
         return;
       }
     }
@@ -373,7 +376,7 @@ export class ChainSession {
     const { handle, proof } = await game.encryptStake(amount);
     // Recheck after proving the input. Another desk can commit a start during encryption.
     if (await game.currentId() !== expected) {
-      await this.resume("pve");
+      await this.resume("pve", true, true);
       return;
     }
     await this.enter(player, game, "startGame", [handle, proof, player.burner.address, expected]);
@@ -385,7 +388,7 @@ export class ChainSession {
     const current = await game.currentId();
     const view = current ? toView(await game.duel.getGame(current)) : undefined;
     if (view?.status === Status.Waiting || view?.status === Status.Playing) {
-      await this.resume("pvp");
+      await this.resume("pvp", true, true);
       return;
     }
     if (intent === "joinPrivate") {
@@ -409,7 +412,7 @@ export class ChainSession {
       if (!(error instanceof InterfaceError) || error.message !== "ERR_TX_FAILED") throw error;
       const current = await game.currentId();
       if (!current || current === game.id) throw error;
-      await this.resume(game.mode);
+      await this.resume(game.mode, true, true);
       return;
     }
     if (this.player !== player) return;

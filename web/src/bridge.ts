@@ -101,7 +101,7 @@ export function createBridge() {
         }
         await chain.connect(false);
         // Present the requested desk independently of the pending-write journal.
-        await chain.resume(resumeMode, false);
+        await chain.resume(resumeMode, false, true);
         const generation = chain.walletGeneration;
         await navigator.locks.request(LOCK, { ifAvailable: true }, async (lock) => {
           if (!lock) {

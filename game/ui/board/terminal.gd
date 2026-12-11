@@ -33,6 +33,7 @@ var _pointer: PointerRelay
 var _room_camera: Camera3D
 var _room_shrink := 1
 var _inspecting := false
+var _inspection_enabled := true
 var _page_requested := false
 var _game_mode := ""
 var _game_id := ""
@@ -83,8 +84,12 @@ func _exit_tree() -> void:
 		_pointer.queue_free()
 
 
+func set_inspection_enabled(enabled: bool) -> void:
+	_inspection_enabled = enabled
+
+
 func inspect(open: bool) -> void:
-	if _world_view == null or _inspecting == open:
+	if _world_view == null or _inspecting == open or (open and not _inspection_enabled):
 		return
 	_inspecting = open
 	if open:
@@ -173,7 +178,7 @@ func _fit_camera() -> void:
 
 
 func _route_input(event: InputEvent) -> void:
-	if _world_view == null or not is_visible_in_tree():
+	if not _inspection_enabled or _world_view == null or not is_visible_in_tree():
 		return
 	if event is InputEventMouse:
 		_route_mouse(event)

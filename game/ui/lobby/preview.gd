@@ -2,8 +2,6 @@ extends Node
 ## One-tape mock bout using the actual room, desk interactions and tape animation.
 
 const ROOM := preload("res://room/monitoring_room.tscn")
-const LOBBY := preload("res://ui/lobby/lobby.tscn")
-const PROPS := preload("res://ui/lobby/lobby_props.tscn")
 const MockBridge := preload("res://ui/lobby/mock_bridge.gd")
 
 var _room: Node
@@ -26,17 +24,15 @@ func _ready() -> void:
 		elif argument.begins_with("--invite="):
 			invite_id = argument.trim_prefix("--invite=")
 	_room = ROOM.instantiate()
+	_room.set_script(null)
 	_room.get_node("DuelDirector").free()
+	_room.get_node("World/Viewport/RoomTerminal").hide()
 	if DisplayServer.get_name() == "headless":
 		_room.get_node("DuelSounds").free()
 	var world := _room.get_node("World/Viewport")
 	_camera = world.get_node("Camera")
 	_desk = world.get_node("Desk")
-	var props: LobbyProps = PROPS.instantiate()
-	world.add_child(props)
-	_lobby = LOBBY.instantiate()
-	_lobby.props = props
-	_room.get_node("Instruments").add_child(_lobby)
+	_lobby = _room.get_node("Instruments/WagerLobby")
 
 	_lobby.command_requested.connect(_bridge.dispatch)
 	_lobby.desk_changed.connect(_begin)

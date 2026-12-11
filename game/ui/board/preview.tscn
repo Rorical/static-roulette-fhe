@@ -1,16 +1,9 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="PackedScene" path="res://room/monitoring_room.tscn" id="1_room"]
-[ext_resource type="PackedScene" path="res://ui/board/terminal.tscn" id="2_terminal"]
 [ext_resource type="Script" path="res://ui/board/preview.gd" id="3_preview"]
 
 [node name="TerminalPreview" type="Node"]
 script = ExtResource("3_preview")
 
 [node name="MonitoringRoom" parent="." instance=ExtResource("1_room")]
-
-[node name="RoomTerminal" parent="MonitoringRoom/World/Viewport" instance=ExtResource("2_terminal")]
-position = Vector3(-1.78, 0.75, -2.80)
-scale = Vector3(0.78, 0.78, 0.78)
-
-[editable path="MonitoringRoom"]

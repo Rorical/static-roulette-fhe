@@ -1,4 +1,4 @@
-[gd_scene load_steps=17 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="PackedScene" path="res://entities/unnamable/unnamable.tscn" id="1_entity"]
 [ext_resource type="Shader" path="res://rendering/vhs.gdshader" id="3_vhs"]
@@ -12,6 +12,11 @@
 [ext_resource type="Script" path="res://rendering/vhs_filter.gd" id="11_vhs_filter"]
 [ext_resource type="PackedScene" path="res://room/turn_clock.tscn" id="12_turn_clock"]
 [ext_resource type="PackedScene" path="res://desk/timeout_switch.tscn" id="13_cutoff"]
+
+[ext_resource type="Script" path="res://room/room_session.gd" id="14_session"]
+[ext_resource type="PackedScene" path="res://ui/lobby/lobby.tscn" id="15_lobby"]
+[ext_resource type="PackedScene" path="res://ui/lobby/lobby_props.tscn" id="16_lobby_props"]
+[ext_resource type="PackedScene" path="res://ui/board/terminal.tscn" id="17_terminal"]
 
 [sub_resource type="Environment" id="environment"]
 background_mode = 1
@@ -38,6 +43,7 @@ bg_color = Color(1, 0.56, 0.13, 1)
 shader = ExtResource("3_vhs")
 
 [node name="MonitoringRoom" type="Node"]
+script = ExtResource("14_session")
 
 [node name="World" type="SubViewportContainer" parent="."]
 texture_filter = 1
@@ -73,6 +79,12 @@ grip_points = [NodePath("../Desk/EntityGripLeft"), NodePath("../Desk/EntityGripR
 [node name="Desk" parent="World/Viewport" instance=ExtResource("4_desk")]
 
 [node name="Room" parent="World/Viewport" instance=ExtResource("8_room")]
+
+[node name="LobbyProps" parent="World/Viewport" instance=ExtResource("16_lobby_props")]
+
+[node name="RoomTerminal" parent="World/Viewport" instance=ExtResource("17_terminal")]
+position = Vector3(-1.78, 0.75, -2.80)
+scale = Vector3(0.78, 0.78, 0.78)
 
 [node name="WarningBeacon" type="Node3D" parent="World/Viewport" node_paths=PackedStringArray("pivot", "bulb")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 1.52, -2.88)
@@ -154,29 +166,8 @@ grow_vertical = 2
 mouse_filter = 2
 color = Color(0.8, 0.05, 0.02, 0)
 
-[node name="ResultPanel" type="CenterContainer" parent="Instruments"]
-visible = false
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-
-[node name="Layout" type="VBoxContainer" parent="Instruments/ResultPanel"]
-layout_mode = 2
-theme_override_constants/separation = 24
-
-[node name="ResultLabel" type="Label" parent="Instruments/ResultPanel/Layout"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 60
-horizontal_alignment = 1
-
-[node name="RematchButton" type="Button" parent="Instruments/ResultPanel/Layout"]
-layout_mode = 2
-size_flags_horizontal = 4
-theme_override_font_sizes/font_size = 24
-text = "REMATCH"
+[node name="WagerLobby" parent="Instruments" node_paths=PackedStringArray("props") instance=ExtResource("15_lobby")]
+props = NodePath("../../World/Viewport/LobbyProps")
 
 [node name="Tape" type="CanvasLayer" parent="."]
 layer = 2
@@ -194,7 +185,7 @@ script = ExtResource("11_vhs_filter")
 [node name="DuelSounds" type="Node" parent="."]
 script = ExtResource("7_sounds")
 
-[node name="DuelDirector" type="Node" parent="." node_paths=PackedStringArray("desk", "sounds", "camera", "entity", "beacon", "vhs_filter", "result_panel", "result_label", "rematch_button", "hurt_flash", "turn_clock")]
+[node name="DuelDirector" type="Node" parent="." node_paths=PackedStringArray("desk", "sounds", "camera", "entity", "beacon", "vhs_filter", "hurt_flash", "turn_clock")]
 script = ExtResource("5_director")
 desk = NodePath("../World/Viewport/Desk")
 sounds = NodePath("../DuelSounds")
@@ -202,8 +193,5 @@ camera = NodePath("../World/Viewport/Camera")
 entity = NodePath("../World/Viewport/Unnamable")
 beacon = NodePath("../World/Viewport/WarningBeacon")
 vhs_filter = NodePath("../Tape/VhsFilter")
-result_panel = NodePath("../Instruments/ResultPanel")
-result_label = NodePath("../Instruments/ResultPanel/Layout/ResultLabel")
-rematch_button = NodePath("../Instruments/ResultPanel/Layout/RematchButton")
 hurt_flash = NodePath("../Instruments/HurtFlash")
 turn_clock = NodePath("../World/Viewport/TurnClock")

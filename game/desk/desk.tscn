@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://desk/desk.gd" id="1_script"]
 [ext_resource type="PackedScene" path="res://desk/tape_rack.tscn" id="2_rack"]
@@ -8,6 +8,8 @@
 [ext_resource type="PackedScene" path="res://desk/headphones_prop.tscn" id="6_headphones"]
 [ext_resource type="PackedScene" path="res://models/desk.glb" id="7_desk_model"]
 [ext_resource type="PackedScene" path="res://models/desk_lamp.glb" id="8_lamp"]
+
+[ext_resource type="PackedScene" path="res://props/manual/field_manual.tscn" id="9_manual"]
 
 [node name="Desk" type="Node3D"]
 script = ExtResource("1_script")
@@ -73,3 +75,5 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.55, 1.2)
 
 [node name="EntitySeat" type="Marker3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, -1.55)
+
+[node name="FieldManual" parent="." instance=ExtResource("9_manual")]

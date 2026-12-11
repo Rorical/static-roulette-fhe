@@ -105,6 +105,8 @@ func complete_command(command: String, message_key := "") -> void:
 
 
 func set_blocked(blocked: bool) -> void:
+	if _blocked == blocked:
+		return
 	_blocked = blocked
 	_refresh()
 

@@ -9,6 +9,12 @@ const MockBridge := preload("res://ui/board/mock_bridge.gd")
 @onready var _world: SubViewportContainer = $MonitoringRoom/World
 
 
+func _enter_tree() -> void:
+	$MonitoringRoom.set_script(null)
+	$MonitoringRoom/DuelDirector.free()
+	$MonitoringRoom/Instruments/WagerLobby.free()
+
+
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var capture_path := ""

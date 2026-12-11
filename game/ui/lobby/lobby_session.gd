@@ -66,9 +66,10 @@ func receive_message(message: Dictionary, wallet_token: int, desk_token: int) ->
 			if not _receive_wallet(message):
 				return false
 		"session":
-			if needs_funds == (not message.funded):
+			var required: bool = wallet.get("connected", false) and not message.funded
+			if needs_funds == required:
 				return false
-			needs_funds = not message.funded
+			needs_funds = required
 		"deskReset":
 			_clear_desk()
 		"invite":

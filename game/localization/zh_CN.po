@@ -490,3 +490,15 @@ msgstr "退出演练"
 
 msgid "TUT_DRILL_NOTE"
 msgstr "演练指令"
+
+msgid "LOBBY_RESUME"
+msgstr "继续对局"
+
+msgid "LOBBY_DRILL"
+msgstr "开始演练"
+
+msgid "LOBBY_DRILL_RESUME"
+msgstr "继续演练"
+
+msgid "LOBBY_RECEIVE_ONLY"
+msgstr "仅接收"
