@@ -4,6 +4,8 @@ import {
 } from "@zama-fhe/relayer-sdk/web";
 import { FetchRequest, JsonRpcProvider, hexlify, toQuantity } from "ethers";
 
+import { timed } from "./timing";
+
 export type Handle = `0x${string}`;
 
 export interface Operations {
@@ -40,7 +42,7 @@ async function execute(request: Request) {
             // ChainSession verifies the configured endpoint before starting the worker.
             request: ({ method, params }) => method === "eth_chainId"
               ? Promise.resolve(toQuantity(SepoliaConfig.chainId))
-              : provider.send(method, params ?? []),
+              : timed("sdk.rpc." + method, provider.send(method, params ?? [])),
           },
         });
       }

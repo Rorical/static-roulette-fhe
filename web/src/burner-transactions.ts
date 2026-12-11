@@ -3,6 +3,7 @@ import { getBigInt, keccak256, type Block, type Contract, type JsonRpcProvider,
 import { SEPOLIA_ID } from "./contract";
 import { InterfaceError } from "./deadline";
 import { definitelyRejected, insufficientFunds, isNonceError, TransactionJournal, type BurnerIntent, type PendingTransaction } from "./transaction-journal";
+import { timed, timing } from "./timing";
 
 export type FeeBlock = Pick<Block, "hash" | "baseFeePerGas">;
 
@@ -28,10 +29,11 @@ export class BurnerTransactions {
     duel: Contract, intent: BurnerIntent, args: unknown[], gasLimit: bigint, block: FeeBlock,
     game: NonNullable<PendingTransaction["game"]>,
   ): Promise<TransactionReceipt | null> {
+    const started = performance.now();
     const [request, nonce, fees] = await Promise.all([
       duel[intent].populateTransaction(...args),
       this.nonce ?? this.provider.getTransactionCount(this.burner.address, "pending"),
-      this.feesFor(block),
+      this.prepareFees(block),
     ]);
     this.nonce = nonce;
     const { maxFeePerGas, maxPriorityFeePerGas } = fees;
@@ -44,9 +46,10 @@ export class BurnerTransactions {
     };
     // Persist the signed hash before broadcast, even if the RPC reply is lost.
     this.journal.record(pending);
+    timing(intent + ".prepare", started);
     let nonceError = false;
     try {
-      await this.journal.broadcast(signed, pending.hash);
+      await timed(intent + ".broadcast", this.journal.broadcast(signed, pending.hash));
     } catch (error) {
       nonceError = isNonceError(error);
       if (nonceError) this.invalidateNonce();
@@ -56,12 +59,12 @@ export class BurnerTransactions {
         throw new InterfaceError("ERR_TX_FAILED");
       }
     }
-    const receipt = await this.journal.confirm(pending, nonceError);
+    const receipt = await timed(intent + ".confirm", this.journal.confirm(pending, nonceError));
     this.nonce = receipt ? nonce + 1 : undefined;
     return receipt;
   }
 
-  private async feesFor(block: FeeBlock) {
+  async prepareFees(block: FeeBlock) {
     if (this.fees?.blockHash === block.hash) return this.fees;
     if (block.baseFeePerGas === null) throw new InterfaceError("ERR_CHAIN");
     const maxPriorityFeePerGas = await this.provider.send("eth_maxPriorityFeePerGas", [])

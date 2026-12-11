@@ -4,6 +4,7 @@ import { Pending, Status, pendingHandles, rollPurposes, toView, type GameView, t
 import { Decryption } from "./decryption";
 import { InterfaceError, withDeadline } from "./deadline";
 import { DuelHistory } from "./duel-history";
+import { timed, timing } from "./timing";
 
 export const DEAL_GAS = 12_000_000n;
 const PLAY_GAS = 1_000_000n;
@@ -110,7 +111,7 @@ export class DuelSession {
       return;
     }
     if (current !== this.gameId) this.selectGame(current);
-    await this.applyReceipt(receipt);
+    await timed("receipt.apply", this.applyReceipt(receipt));
   }
 
   async move(method: "useItem" | "play", argument: number | boolean): Promise<void> {
@@ -126,7 +127,7 @@ export class DuelSession {
         if ((await this.refresh()).changed) return;
         throw new InterfaceError("ERR_TX_FAILED");
       }
-      await this.progress((await this.applyReceipt(receipt)).view);
+      await this.progress((await timed("receipt.apply", this.applyReceipt(receipt))).view);
       return;
     }
     await this.progress(view);
@@ -154,20 +155,24 @@ export class DuelSession {
     while (view?.status === Status.Playing && (view.pending || (this.mode === "pve" && view.activeSide === 1))) {
       this.emit({ type: "waiting", command: "settle", stage: this.mode === "pve" && view.activeSide === 1 ? "entity" : "deck" });
       if (view.pending) {
-        const pending = await this.duel.getPending(this.gameId, { blockTag: this.lastBlock!.number });
-        const handles = [...pending.handles] as `0x${string}`[];
-        // The getter gives the relayer order. The view also identifies the commitment on refresh.
-        if (!sameHandles(handles, pendingHandles(view))) throw new InterfaceError("ERR_CHAIN");
-        const { abiEncodedClearValues, decryptionProof } = await this.decryption.publicValues(handles);
-        const latest = await this.refresh();
-        if (latest.view.pending !== view.pending || !sameHandles(handles, pendingHandles(latest.view))) {
-          view = latest.view;
-          continue;
+        // getGame carries every handle in the verifier's order, including Arena deposits.
+        const handles = pendingHandles(view);
+        let block = this.lastBlock!;
+        const [proof] = await Promise.all([
+          this.decryption.publicValues(handles),
+          this.mode === "pve" ? this.transactions.prepareFees(block) : undefined,
+        ]);
+        if (this.mode === "pvp") {
+          const latest = await timed("settle.refresh", this.refresh());
+          if (latest.view.pendingSeed !== view.pendingSeed) {
+            view = latest.view;
+            continue;
+          }
+          block = latest.block;
         }
-        view = await this.settle("resolve", [this.gameId, abiEncodedClearValues, decryptionProof], latest.block);
+        view = await this.settle("resolve", [this.gameId, proof.abiEncodedClearValues, proof.decryptionProof], block);
       } else {
-        const latest = await this.refresh();
-        view = latest.changed ? latest.view : await this.settle("advanceEntity", [this.gameId], latest.block);
+        view = await this.settle("advanceEntity", [this.gameId], this.lastBlock!);
       }
     }
   }
@@ -190,7 +195,7 @@ export class DuelSession {
     } catch (error) {
       if (!isError(error, "CALL_EXCEPTION")) throw error;
     }
-    if (receipt?.status === 1) return (await this.applyReceipt(receipt)).view;
+    if (receipt?.status === 1) return (await timed("receipt.apply", this.applyReceipt(receipt))).view;
     const next = await this.refresh();
     if (!next.changed && next.view.status === Status.Playing) throw new InterfaceError("ERR_TX_FAILED");
     return next.view;
@@ -260,18 +265,26 @@ export class DuelSession {
     const number = receipt.blockNumber;
     // Recovery may already have published the head. Recheck that head, never replay backward.
     if (this.lastBlock && number <= this.lastBlock.number) return this.refresh();
+    const started = performance.now();
     const header = this.provider.getBlock(number);
-    const [block, view, parent, canonical, blockLogs] = await Promise.all([
-      header,
-      this.readView(number),
+    const reads = Promise.all([
       this.shown && this.lastBlock?.number !== number - 1 ? this.readView(number - 1) : this.shown,
-      this.isCanonical(number, header),
       this.animationLogs(number),
+    ]);
+    void reads.catch(() => {});
+    const [block, view, canonical] = await Promise.all([
+      header, this.readView(number), this.isCanonical(number, header),
     ]);
     if (!canonical || block?.hash !== receipt.blockHash) {
       this.transactions.invalidateNonce();
       return this.refresh();
     }
+    timing("receipt.view", started);
+    if (this.mode === "pve" && view.pending && view.status === Status.Playing) {
+      // Start decryption while optional animation data is still in flight.
+      void this.decryption.publicValues(pendingHandles(view)).catch(() => {});
+    }
+    const [parent, blockLogs] = await reads;
     const logs = receipt.logs.filter((log) => log.address === this.address &&
       log.topics[1] && BigInt(log.topics[1]) === this.gameId);
     this.emitLifecycle(view, block.timestamp);
@@ -482,8 +495,4 @@ export class DuelSession {
 
 function sameView(left?: GameView, right?: GameView): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
-}
-
-function sameHandles(left: string[], right: string[]): boolean {
-  return left.length === right.length && left.every((handle, index) => handle === right[index]);
 }
