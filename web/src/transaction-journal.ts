@@ -3,7 +3,7 @@ import { InterfaceError, pause, withDeadline } from "./deadline";
 
 export type BurnerIntent = "useItem" | "play" | "resolve" | "advanceEntity" | "claimTimeout";
 export type OwnerIntent = "fund" | "faucet" | "setOperator" | "startGame" |
-  "enterQueue" | "cancelQueue" | "createPrivate" | "joinPrivate";
+  "enterQueue" | "cancelQueue" | "createPrivate" | "joinPrivate" | "claimAchievement";
 
 export interface WalletPayment {
   to: string;
@@ -143,7 +143,8 @@ export class TransactionJournal {
       return mined;
     }
 
-    return transaction ? undefined : this.expireUnseen(pending);
+    // An injected-wallet hash can be invisible to this RPC while still pending in the wallet.
+    return transaction || !pending.signed ? undefined : this.expireUnseen(pending);
   }
 
   private expireUnseen(pending: PendingTransaction): null | undefined {

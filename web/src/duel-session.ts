@@ -2,7 +2,7 @@ import { Contract, ZeroAddress, ZeroHash, isError, type Block, type JsonRpcProvi
 import { BurnerTransactions } from "./burner-transactions";
 import { Pending, Status, pendingHandles, rollPurposes, toView, type GameView, type Mode, type TapeKnowledge } from "./contract";
 import { Decryption } from "./decryption";
-import { InterfaceError } from "./deadline";
+import { InterfaceError, withDeadline } from "./deadline";
 import { DuelHistory } from "./duel-history";
 
 export const DEAL_GAS = 12_000_000n;
@@ -22,9 +22,11 @@ export class DuelSession {
   private seat = -1;
   private matchKey?: string;
   private queueKey?: string;
-  private readonly shownRolls = new Set<string>();
   private rollGeneration = 0;
-  private lastRoll?: Log;
+  private rollCursor?: number;
+  private rollStart?: Block;
+  private rollTarget?: Block;
+  private rollReading = false;
   private spentRestoreRound?: number;
   private deadline?: number | null;
 
@@ -90,8 +92,9 @@ export class DuelSession {
 
   private resetRolls(): void {
     this.rollGeneration++;
-    this.shownRolls.clear();
-    this.lastRoll = undefined;
+    this.rollCursor = undefined;
+    this.rollStart = undefined;
+    this.rollTarget = undefined;
     this.matchKey = undefined;
     this.queueKey = undefined;
     this.deadline = undefined;
@@ -225,26 +228,19 @@ export class DuelSession {
     const changed = !canonical || !sameView(this.shown, view);
     if (!canonical) this.transactions.invalidateNonce();
     if (changed) {
+      if (!canonical) this.resetRolls();
       const cursor = this.lastBlock;
-      if (canonical && cursor) {
-        const from = cursor.number + 1;
-        const shortGap = block.number - cursor.number <= OBSERVED_BLOCKS;
-        const logs = await this.history.logs(this.gameId, from, block.number, shortGap ? undefined : ["SeedRevealed"])
-          .catch(() => undefined);
-        this.emitLifecycle(view);
-        if (logs) this.emitRolls(logs);
-        else this.restoreLatestRoll(block);
-        if (shortGap && logs?.length && logs.every((log) => log.transactionHash === logs[0].transactionHash)) {
-          await this.emitUpdate(view, block.number, logs);
-        } else {
-          this.emitSnapshot(view, block.number);
-        }
+      const logs = canonical && cursor && block.number === cursor.number + 1
+        ? await this.animationLogs(block.number)
+        : undefined;
+      this.emitLifecycle(view);
+      if (logs?.length && logs.every((log) => log.transactionHash === logs[0].transactionHash)) {
+        await this.emitUpdate(view, block.number, logs);
       } else {
-        if (!canonical) this.resetRolls();
         this.emitSnapshot(view, block.number);
-        this.restoreLatestRoll(block);
       }
     }
+    this.trackRolls(block);
     this.lastBlock = block;
     return { view, changed, block };
   }
@@ -254,17 +250,12 @@ export class DuelSession {
     // Recovery may already have published the head. Recheck that head, never replay backward.
     if (this.lastBlock && number <= this.lastBlock.number) return this.refresh();
     const header = this.provider.getBlock(number);
-    const first = (this.lastBlock?.number ?? number - 1) + 1;
-    const rollLogs = first < number
-      ? this.history.logs(this.gameId, first, number - 1, ["SeedRevealed"]).catch(() => undefined)
-      : [];
-    const [block, view, parent, canonical, blockLogs, earlierRolls] = await Promise.all([
+    const [block, view, parent, canonical, blockLogs] = await Promise.all([
       header,
       this.readView(number),
       this.shown && this.lastBlock?.number !== number - 1 ? this.readView(number - 1) : this.shown,
       this.isCanonical(number, header),
-      this.history.logs(this.gameId, number, number).catch(() => undefined),
-      rollLogs,
+      this.animationLogs(number),
     ]);
     if (!canonical || block?.hash !== receipt.blockHash) {
       this.transactions.invalidateNonce();
@@ -273,8 +264,6 @@ export class DuelSession {
     const logs = receipt.logs.filter((log) => log.address === this.address &&
       log.topics[1] && BigInt(log.topics[1]) === this.gameId);
     this.emitLifecycle(view);
-    this.emitRolls([...(earlierRolls ?? []), ...(blockLogs ?? logs)]);
-    if (!earlierRolls || !blockLogs) this.restoreLatestRoll(block);
     const changed = !sameView(this.shown, view);
     if (sameView(this.shown, parent) && blockLogs?.length === logs.length &&
         blockLogs.every((log) => log.transactionHash === receipt.hash)) {
@@ -283,34 +272,68 @@ export class DuelSession {
       this.emitSnapshot(view, number);
     }
     this.lastBlock = block;
+    this.trackRolls(block, number - 1);
     return { view, changed };
   }
 
-  private emitRolls(logs: readonly Log[]): void {
-    for (const log of logs) {
-      const parsed = this.duel.interface.parseLog(log);
-      const key = `${log.blockHash}:${log.index}`;
-      if (parsed?.name !== "SeedRevealed" || this.shownRolls.has(key)) continue;
-      this.shownRolls.add(key);
-      if (this.lastRoll && (log.blockNumber < this.lastRoll.blockNumber ||
-          (log.blockNumber === this.lastRoll.blockNumber && log.index <= this.lastRoll.index))) continue;
-      this.lastRoll = log;
-      const purpose = rollPurposes[Number(parsed.args.kind)];
-      this.emit({
-        type: "roll", gameId: this.gameId.toString(), mode: this.mode,
-        seed: parsed.args.seed.toString(), txHash: log.transactionHash, purpose,
-      });
+  private animationLogs(block: number): Promise<Log[] | undefined> {
+    // Public state should only wait briefly for optional animation history.
+    return withDeadline(this.history.logs(this.gameId, block, block), 1_000, new Error("Animation logs unavailable"))
+      .catch(() => undefined);
+  }
+
+  private trackRolls(block: Block, precedingBlock?: number): void {
+    if (!this.rollStart && this.rollCursor === undefined) {
+      if (precedingBlock !== undefined) this.rollCursor = precedingBlock;
+      else this.rollStart = block;
+    }
+    this.rollTarget = block;
+    this.retryRolls();
+  }
+
+  retryRolls(): void {
+    if (this.rollReading || !this.rollTarget || this.rollCursor === this.rollTarget.number) return;
+    this.rollReading = true;
+    const generation = this.rollGeneration;
+    void this.readRolls(generation).catch(() => {
+      // Leave the cursor in place so idle desks also retry the same interval.
+    }).finally(() => { this.rollReading = false; });
+  }
+
+  private async readRolls(generation: number): Promise<void> {
+    const gameId = this.gameId;
+    const start = this.rollStart;
+    if (this.rollCursor === undefined && start) {
+      const log = await this.history.latestRoll(gameId, start.number);
+      if (!(await this.rollHeadIsCurrent(start, generation))) return;
+      if (log) this.emitRoll(log);
+      this.rollCursor = start.number;
+      this.rollStart = undefined;
+    }
+    while (generation === this.rollGeneration && this.rollTarget && this.rollCursor !== undefined &&
+        this.rollCursor < this.rollTarget.number) {
+      const target = this.rollTarget;
+      const from = this.rollCursor + 1;
+      const end = Math.min(target.number, from + OBSERVED_BLOCKS - 1);
+      const logs = await this.history.logs(gameId, from, end, ["SeedRevealed"]);
+      if (!(await this.rollHeadIsCurrent(target, generation))) return;
+      for (const log of logs) this.emitRoll(log);
+      this.rollCursor = end;
     }
   }
 
-  private restoreLatestRoll(block: Block): void {
-    const gameId = this.gameId;
-    const generation = this.rollGeneration;
-    void this.history.latestRoll(gameId, block.number).then(async (log) => {
-      if (!log || generation !== this.rollGeneration) return;
-      if ((await this.provider.getBlock(block.number))?.hash !== block.hash) return;
-      if (generation === this.rollGeneration) this.emitRolls([log]);
-    }).catch(() => { /* Fairness history is independent of the confirmed turn. */ });
+  private async rollHeadIsCurrent(block: Block, generation: number): Promise<boolean> {
+    const header = await this.provider.getBlock(block.number);
+    return generation === this.rollGeneration && header?.hash === block.hash;
+  }
+
+  private emitRoll(log: Log): void {
+    const parsed = this.duel.interface.parseLog(log);
+    if (parsed?.name !== "SeedRevealed") return;
+    this.emit({
+      type: "roll", gameId: this.gameId.toString(), mode: this.mode,
+      seed: parsed.args.seed.toString(), txHash: log.transactionHash, purpose: rollPurposes[Number(parsed.args.kind)],
+    });
   }
 
   private async emitUpdate(view: GameView, block: number, logs: readonly Log[]): Promise<void> {
