@@ -24,6 +24,7 @@ contract StaticChips is ERC7984, ZamaEthereumConfig, Ownable {
     error FaucetCooldown(uint256 nextClaim);
     error HouseAlreadyFunded();
     error EmptyBankroll();
+    error HouseRecipientHasNoCode(address recipient);
 
     constructor() ERC7984("Static Chips", "CHIP", "") Ownable(msg.sender) {}
 
@@ -37,11 +38,12 @@ contract StaticChips is ERC7984, ZamaEthereumConfig, Ownable {
     }
 
     /// @notice Initialize the house bankroll once.
-    /// @param to Bankroll recipient.
+    /// @param to Deployed game contract that receives the bankroll.
     /// @param amount CHIP in six-decimal base units.
     function mint(address to, uint64 amount) external onlyOwner {
         if (houseRecipient != address(0)) revert HouseAlreadyFunded();
         if (amount == 0) revert EmptyBankroll();
+        if (to.code.length == 0) revert HouseRecipientHasNoCode(to);
         houseRecipient = to;
         _issue(to, amount);
     }

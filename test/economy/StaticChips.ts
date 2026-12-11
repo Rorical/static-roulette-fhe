@@ -140,25 +140,38 @@ describe("StaticChips", function () {
 
   it("lets the owner initialize the bankroll once without locking a failed mint", async function () {
     const { chips, owner, alice, bob, balance } = await deployChips();
+    const escrow = await ethers.deployContract("ChipEscrowHarness");
+    const recipient = await escrow.getAddress();
+    await escrow.waitForDeployment();
     const bankroll = 10_000_000n * CHIP;
 
-    await expect(chips.connect(alice).mint(bob, bankroll))
+    await expect(chips.connect(alice).mint(recipient, bankroll))
       .to.be.revertedWithCustomError(chips, "OwnableUnauthorizedAccount")
       .withArgs(alice);
-    await chips.connect(alice).faucet();
-    await expect(chips.connect(owner).mint(bob, (1n << 64n) - 1n)).to.be.revertedWithPanic(0x11);
+    await expect(chips.connect(owner).mint(bob, bankroll))
+      .to.be.revertedWithCustomError(chips, "HouseRecipientHasNoCode")
+      .withArgs(bob);
     expect(await chips.houseRecipient()).to.equal(ethers.ZeroAddress);
-    await chips.connect(owner).mint(bob, bankroll);
-    expect(await chips.houseRecipient()).to.equal(bob.address);
-    expect(await balance(bob)).to.equal(bankroll);
-    await expect(chips.connect(owner).mint(alice, bankroll)).to.be.revertedWithCustomError(chips, "HouseAlreadyFunded");
+    await chips.connect(alice).faucet();
+    await expect(chips.connect(owner).mint(recipient, (1n << 64n) - 1n)).to.be.revertedWithPanic(0x11);
+    expect(await chips.houseRecipient()).to.equal(ethers.ZeroAddress);
+    await chips.connect(owner).mint(recipient, bankroll);
+    expect(await chips.houseRecipient()).to.equal(recipient);
+    const houseBalance = await chips.confidentialBalanceOf(recipient);
+    expect(await fhevm.debugger.decryptEuint(FhevmType.euint64, houseBalance)).to.equal(bankroll);
+    await expect(chips.connect(owner).mint(recipient, bankroll)).to.be.revertedWithCustomError(
+      chips,
+      "HouseAlreadyFunded",
+    );
     await chips.connect(bob).faucet();
-    expect(await balance(bob)).to.equal(bankroll + FAUCET_AMOUNT);
+    expect(await balance(bob)).to.equal(FAUCET_AMOUNT);
   });
 
   it("preserves the faucet claim when the amount cannot fit in the encrypted supply", async function () {
-    const { chips, alice, bob } = await deployChips();
-    await chips.mint(bob, (1n << 64n) - 1n);
+    const { chips, alice } = await deployChips();
+    const escrow = await ethers.deployContract("ChipEscrowHarness");
+    await escrow.waitForDeployment();
+    await chips.mint(escrow, (1n << 64n) - 1n);
     await expect(chips.connect(alice).faucet()).to.be.revertedWithPanic(0x11);
     expect(await chips.nextFaucetAt(alice)).to.equal(0n);
   });
