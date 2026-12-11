@@ -1,11 +1,6 @@
 extends PanelContainer
-## Call apply_leaderboard(message) for section 8 responses and reload() to refresh.
-## load_requested(offset, limit, mode) requests one already-ranked page.
-## Responses carry mode, offset, total, rows with rank, and you: {rank, stats} | null.
-## Call load_failed() after a failed read. roll_requested toggles the roll readout.
-## exit_requested closes the terminal close-up.
+## load_page(offset, limit, mode) returns the request ID for one ranked page.
 
-signal load_requested(offset: int, limit: int, mode: String)
 signal roll_requested
 signal exit_requested
 
@@ -13,18 +8,21 @@ const Face := preload("res://ui/board/terminal_face.gd")
 const INK := Face.GREEN
 const DIM := Color("#79ac83")
 const PAGE_SIZE := 5
-const COLUMN_WIDTHS := [33, 110, 51, 61, 53, 59]
+const PVP_COLUMN_WIDTHS := [38, 105, 51, 61, 53, 59]
+const PVE_COLUMN_WIDTHS := [50, 178, 139]
+
+var load_page: Callable
 
 var _rows: Array[Dictionary] = []
 var _own_rank := 0
 var _page := 0
 var _total := 0
-var _loading := false
-var _reload_after_response := false
+var _request_id: Variant = null
 var _failed := false
 var _mode := "pvp"
 
 var _body := VBoxContainer.new()
+var _columns: HBoxContainer
 var _table := VBoxContainer.new()
 var _page_label: Label
 var _pve: Button
@@ -47,7 +45,7 @@ func _ready() -> void:
 	_roll.pressed.connect(func() -> void: roll_requested.emit())
 	heading.add_child(_roll)
 	var close := Face.button("×", INK, 48)
-	close.custom_minimum_size.x = 48
+	close.custom_minimum_size.x = 58
 	close.tooltip_text = "BOARD_CLOSE"
 	close.accessibility_name = "BOARD_CLOSE"
 	close.pressed.connect(func() -> void: exit_requested.emit())
@@ -68,8 +66,7 @@ func _ready() -> void:
 	_pvp.pressed.connect(_select_view.bind("pvp"))
 	_body.add_child(tabs)
 
-	var columns := _row(["#", "BOARD_ADDRESS", "BOARD_WINS", "BOARD_LOSSES", "BOARD_ELO", "BOARD_STREAK"], DIM)
-	_body.add_child(columns)
+	_set_columns()
 	_table.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_table.add_theme_constant_override("separation", 0)
 	_body.add_child(_table)
@@ -93,28 +90,23 @@ func _ready() -> void:
 
 
 func reload() -> void:
-	if _loading:
-		_reload_after_response = true
-		return
-	_loading = true
-	_reload_after_response = false
-	_failed = false
+	_request_id = load_page.call(_page * PAGE_SIZE, PAGE_SIZE, _mode)
+	_failed = _request_id == null
 	_refresh()
-	load_requested.emit(_page * PAGE_SIZE, PAGE_SIZE, _mode)
 
 
 func apply_leaderboard(message: Dictionary) -> void:
-	if not _loading or message.mode != _mode or int(message.offset) != _page * PAGE_SIZE:
+	if _request_id == null or message.requestId != _request_id:
+		return
+	if message.mode != _mode or int(message.offset) != _page * PAGE_SIZE:
 		return
 	_rows.assign(message.rows)
 	_total = int(message.total)
 	_own_rank = int(message.you.rank) if message.you != null else 0
-	_loading = false
+	_request_id = null
 	if _page >= _page_count():
 		_page = _page_count() - 1
-		_reload_after_response = true
-	if _reload_after_response:
-		reload.call_deferred()
+		reload()
 		return
 	_refresh()
 
@@ -124,11 +116,10 @@ func clear_player_rank() -> void:
 	_refresh()
 
 
-func load_failed() -> void:
-	if not _loading:
+func load_failed(request_id: Variant) -> void:
+	if _request_id == null or request_id != _request_id:
 		return
-	_loading = false
-	_reload_after_response = false
+	_request_id = null
 	_failed = true
 	_refresh()
 
@@ -144,7 +135,20 @@ func _select_view(mode: String) -> void:
 	_page = 0
 	_total = 0
 	_own_rank = 0
+	_set_columns()
 	reload()
+
+
+func _set_columns() -> void:
+	if _columns != null:
+		_body.remove_child(_columns)
+		_columns.queue_free()
+	var headings: Array[String] = ["#", "BOARD_ADDRESS", "BOARD_PVE_WINS"]
+	if _mode == "pvp":
+		headings = ["#", "BOARD_ADDRESS", "BOARD_WINS", "BOARD_LOSSES", "BOARD_ELO", "BOARD_STREAK"]
+	_columns = _row(headings, DIM)
+	_body.add_child(_columns)
+	_body.move_child(_columns, 2)
 
 
 func _page_count() -> int:
@@ -157,16 +161,17 @@ func _move(step: int) -> void:
 
 
 func _refresh() -> void:
+	var loading := _request_id != null
 	for child: Node in _table.get_children():
 		_table.remove_child(child)
 		child.queue_free()
 	_page_label.text = "%d / %d" % [_page + 1, _page_count()] if _total > 0 else "—"
 	if _own_rank > 0:
 		_page_label.text += "   ·   " + tr("BOARD_YOU_RANK") % _own_rank
-	_previous.disabled = _loading or _page == 0
-	_next.disabled = _loading or _page + 1 >= _page_count()
-	_pve.disabled = _loading
-	_pvp.disabled = _loading
+	_previous.disabled = loading or _page == 0
+	_next.disabled = loading or _page + 1 >= _page_count()
+	_pve.disabled = loading
+	_pvp.disabled = loading
 	if _failed:
 		var center := CenterContainer.new()
 		center.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -175,8 +180,8 @@ func _refresh() -> void:
 		retry.pressed.connect(reload)
 		center.add_child(retry)
 		return
-	if _loading or _rows.is_empty():
-		var status := Face.label("BOARD_SCANNING" if _loading else "BOARD_EMPTY", DIM, 18, HORIZONTAL_ALIGNMENT_CENTER)
+	if loading or _rows.is_empty():
+		var status := Face.label("BOARD_SCANNING" if loading else "BOARD_EMPTY", DIM, 18, HORIZONTAL_ALIGNMENT_CENTER)
 		status.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		_table.add_child(status)
 		return
@@ -195,10 +200,13 @@ func _add_player(player: Dictionary) -> void:
 	band.add_theme_stylebox_override("panel", Face.plate(background))
 	band.custom_minimum_size.y = 27
 	_table.add_child(band)
-	var row := _row([
-		str(rank), Face.short_address(address), str(player.wins), str(player.losses),
-		str(player.rating), str(player.streak),
-	], Color("#d7ffc4") if own_row else INK)
+	var values: Array[String] = [str(rank), Face.short_address(address)]
+	if _mode == "pve":
+		values.append(String.num(player.pveWins, 0))
+	else:
+		for stat: String in ["wins", "losses", "rating", "streak"]:
+			values.append(String.num(player[stat], 0))
+	var row := _row(values, Color("#d7ffc4") if own_row else INK)
 	row.get_child(1).tooltip_text = address
 	band.add_child(row)
 
@@ -206,10 +214,12 @@ func _add_player(player: Dictionary) -> void:
 func _row(values: Array[String], ink: Color) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 0)
+	var widths := PVE_COLUMN_WIDTHS if _mode == "pve" else PVP_COLUMN_WIDTHS
 	for index in values.size():
 		var align := HORIZONTAL_ALIGNMENT_LEFT if index == 1 else HORIZONTAL_ALIGNMENT_CENTER
-		var field := Face.label(values[index], ink, 18, align)
-		field.custom_minimum_size.x = COLUMN_WIDTHS[index]
+		var font_size := 16 if index == 1 and values[index].begins_with("0x") else 18
+		var field := Face.label(values[index], ink, font_size, align)
+		field.custom_minimum_size.x = widths[index]
 		field.tooltip_text = values[index]
 		row.add_child(field)
 	return row

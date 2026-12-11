@@ -10,10 +10,6 @@ const MockBridge := preload("res://ui/board/mock_bridge.gd")
 
 
 func _ready() -> void:
-	# The ambience loops indefinitely and can outlive a headless renderer shutdown.
-	if DisplayServer.get_name() == "headless":
-		for player: AudioStreamPlayer in $MonitoringRoom/DuelSounds.get_children():
-			player.stop()
 	var args := OS.get_cmdline_user_args()
 	var capture_path := ""
 	for arg in args:
@@ -21,17 +17,20 @@ func _ready() -> void:
 			TranslationServer.set_locale(arg.trim_prefix("--locale="))
 		elif arg.begins_with("--capture="):
 			capture_path = arg.trim_prefix("--capture=")
+	# The looping ambience can outlive an automated preview shutdown.
+	if DisplayServer.get_name() == "headless" or not capture_path.is_empty():
+		for player: AudioStreamPlayer in $MonitoringRoom/DuelSounds.get_children():
+			player.stop()
 	var bridge := MockBridge.new()
 	add_child(bridge)
 	bridge.message_received.connect(_terminal.apply_message)
-	bridge.command_failed.connect(_terminal.command_failed)
-	_terminal.command_requested.connect(bridge.request)
+	_terminal.bind_bridge(bridge.request)
 	_terminal.bind_view(_world)
 	bridge.configure(0 if "--empty" in args else 153, "--offline" not in args, "--masked" not in args)
 	_terminal.reload_leaderboard()
 	_terminal.inspect("--room" not in args)
 	if "--roll" in args:
-		_terminal.get_node("Screen/Roll").show()
+		_terminal.get_node("Screen/Roll").toggle()
 	if not capture_path.is_empty():
 		_capture(capture_path)
 

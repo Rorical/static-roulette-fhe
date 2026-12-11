@@ -35,19 +35,25 @@ func _ready() -> void:
 	_link = Face.button("BOARD_VERIFY", INK, 50)
 	_link.pressed.connect(func() -> void: transaction_requested.emit(_tx_hash))
 	content.add_child(_link)
-	hide()
+	clear()
 
 
 func apply_roll(message: Dictionary) -> void:
-	var seed := str(message.seed) if message.seed != null else ""
-	var purpose := str(message.kind).to_lower()
-	var transaction := str(message.txHash)
+	var transaction: String = message.txHash
 	_tx_hash = transaction if transaction.length() == 66 and transaction.begins_with("0x") and transaction.is_valid_hex_number(true) else ""
-	_seed.text = seed
-	_title.text = PURPOSE_KEYS.get(purpose, "BOARD_SEED")
+	_seed.text = message.seed
+	_seed.tooltip_text = message.seed
+	_title.text = PURPOSE_KEYS.get(message.purpose, "BOARD_SEED")
 	_link.disabled = _tx_hash.is_empty()
-	if not has_roll():
-		hide()
+
+
+func clear() -> void:
+	hide()
+	_seed.text = ""
+	_seed.tooltip_text = ""
+	_title.text = ""
+	_tx_hash = ""
+	_link.disabled = true
 
 
 func has_roll() -> bool:

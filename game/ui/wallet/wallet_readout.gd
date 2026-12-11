@@ -1,9 +1,6 @@
 extends PanelContainer
-## apply_wallet(message) accepts the revised wallet payload. chipBalance is an
-## exact base-unit decimal string or null. command_requested(command, args) emits
-## a bridge command with its arguments, including the operator mode for approval.
-## set_session_funded(funded) also accepts the existing session funding update.
-## command_failed(message_key) releases the active command and displays its error.
+## Wallet and session snapshots update values. Command completions release the
+## local write lock, and the host can block writes during other commands.
 
 signal command_requested(command: String, args: Array)
 
@@ -17,6 +14,8 @@ var _arena_approved := false
 var _funded := false
 var _balance: Variant = null
 var _pending := ""
+var _blocked := true
+var _error := ""
 
 var _identity: Label
 var _amount: Label
@@ -74,51 +73,68 @@ func _ready() -> void:
 	_refresh()
 
 
-func apply_wallet(message: Dictionary) -> void:
+func apply_wallet(message: Dictionary) -> bool:
+	var address := str(message.address) if message.connected else ""
+	var changed := address.to_lower() != _address.to_lower()
+	if changed:
+		# The first account is part of connectWallet's normal completion.
+		if _pending != "connectWallet" or not _address.is_empty():
+			_pending = ""
+		_error = ""
 	_connected = message.connected
-	_address = str(message.address) if _connected else ""
+	_address = address
 	_balance = message.chipBalance if _connected else null
 	_pve_approved = _connected and message.operator.pve
 	_arena_approved = _connected and message.operator.arena
 	_funded = _connected and message.sessionFunded
-	_pending = ""
 	_refresh()
+	return changed
 
 
 func set_session_funded(funded: bool) -> void:
-	_funded = funded
-	if _pending == "fund" and funded:
-		_pending = ""
+	_funded = _connected and funded
 	_refresh()
 
 
-func command_failed(message_key: String) -> void:
-	if _pending.is_empty():
+func complete_command(command: String, message_key := "") -> void:
+	if _pending.is_empty() or _pending != command:
 		return
 	_pending = ""
+	_error = message_key
 	_refresh()
-	_identity.text = message_key if not message_key.is_empty() else "BOARD_COMMAND_FAILED"
-	_identity.tooltip_text = _identity.text
+
+
+func set_blocked(blocked: bool) -> void:
+	_blocked = blocked
+	_refresh()
 
 
 func _add_key(row: HBoxContainer, key: String, command: String, args := []) -> Button:
 	var button := Face.button(key, INK, 55)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.pressed.connect(_request.bind(command, args))
+	button.pressed.connect(_request.bind(button, command, args))
 	row.add_child(button)
 	return button
 
 
-func _request(command: String, args: Array) -> void:
+func _request(button: Button, command: String, args: Array) -> void:
+	if button.disabled:
+		return
 	_pending = command
+	_error = ""
 	_refresh()
 	command_requested.emit(command, args)
 
 
 func _refresh() -> void:
-	var busy := not _pending.is_empty()
-	_identity.text = "BOARD_WAITING" if busy else Face.short_address(_address) if _connected else "BOARD_OFFLINE"
-	_identity.tooltip_text = _address
+	var busy := _blocked or not _pending.is_empty()
+	var identity := Face.short_address(_address) if _connected else "BOARD_OFFLINE"
+	if not _error.is_empty():
+		identity = _error
+	elif busy:
+		identity = "BOARD_WAITING"
+	_identity.text = identity
+	_identity.tooltip_text = _address if _error.is_empty() else tr(_error)
 	var amount := _format_chip(str(_balance)) if _balance != null else ""
 	_amount.text = amount if _balance != null else "••••••"
 	_amount.tooltip_text = amount

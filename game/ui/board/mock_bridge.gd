@@ -3,7 +3,6 @@ extends Node
 ## request(command, args). configure() selects the fixture before emitting messages.
 
 signal message_received(message: Dictionary)
-signal command_failed(command: String, message_key: String)
 
 const ADDRESS := "0x9C4e231BA82311ABCDEF87654321b175A110C3F2"
 
@@ -14,6 +13,7 @@ var _wallet := {
 }
 var _chip := 0
 var _claimed := false
+var _next_request_id := 0
 
 
 func configure(player_count: int, connected: bool, revealed: bool) -> void:
@@ -40,23 +40,37 @@ func configure(player_count: int, connected: bool, revealed: bool) -> void:
 	_wallet.chipBalance = str(_chip) if connected and revealed else null
 	_emit_wallet()
 	message_received.emit({
-		"type": "roll", "gameId": "1", "kind": "PLAY", "seed": "18446744073709551221",
+		"type": "match", "mode": "pve", "gameId": "1", "seat": 0,
+		"opponent": null, "tier": null, "sessionReady": true, "terminal": false,
+	})
+	message_received.emit({
+		"type": "roll", "mode": "pve", "gameId": "1", "purpose": "play", "seed": "18446744073709551221",
 		"txHash": "0x" + "1a2b3c4d".repeat(8),
 	})
 
 
-func request(command: String, args: Array) -> void:
+func request(command: String, args: Array) -> Variant:
+	if command == "loadLeaderboard":
+		_next_request_id += 1
+		_load_page.call_deferred(int(args[0]), int(args[1]), str(args[2]), _next_request_id)
+		return _next_request_id
+	_run_command(command, args)
+	return null
+
+
+func _run_command(command: String, args: Array) -> void:
+	message_received.emit({"type": "waiting", "command": command, "stage": "fund" if command == "fund" else "deck"})
 	await get_tree().process_frame
 	match command:
-		"loadLeaderboard":
-			_load_page(int(args[0]), int(args[1]), str(args[2]))
-			return
 		"connectWallet":
 			_wallet.connected = true
 			_wallet.address = ADDRESS
 		"faucet":
 			if _claimed:
-				command_failed.emit(command, "BOARD_FAUCET_WAIT")
+				message_received.emit({
+					"type": "error", "command": command, "message": "BOARD_FAUCET_WAIT",
+					"needsFunds": false, "requestId": null,
+				})
 				return
 			_claimed = true
 			_chip += 1_000_000_000
@@ -69,14 +83,14 @@ func request(command: String, args: Array) -> void:
 		"fund":
 			_wallet.sessionFunded = true
 	_emit_wallet()
+	message_received.emit({"type": "idle", "command": command})
 
 
 func _emit_wallet() -> void:
 	message_received.emit(_wallet.duplicate(true))
 
 
-
-func _load_page(offset: int, limit: int, mode: String) -> void:
+func _load_page(offset: int, limit: int, mode: String, request_id: int) -> void:
 	var ranked: Array[Dictionary] = _players.duplicate()
 	var primary := "pveWins" if mode == "pve" else "rating"
 	ranked.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
@@ -95,6 +109,6 @@ func _load_page(offset: int, limit: int, mode: String) -> void:
 			row.rank = index + 1
 			rows.append(row)
 	message_received.emit({
-		"type": "leaderboard", "mode": mode, "offset": offset, "total": ranked.size(),
+		"type": "leaderboard", "requestId": request_id, "mode": mode, "offset": offset, "total": ranked.size(),
 		"rows": rows, "you": you,
 	})

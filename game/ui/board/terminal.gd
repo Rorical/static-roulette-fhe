@@ -1,17 +1,14 @@
 extends Node3D
-## Instance terminal.tscn inside the room's 3D viewport and bind_view(world_container).
-## Connect command_requested(command, args) to the JS bridge. Dispatch wallet,
-## session, leaderboard and roll dictionaries through apply_message(message).
-## Call command_failed(command, message_key) for the corresponding failed command.
-## Call reload_leaderboard() after wiring the bridge to populate the physical screen.
-## inspect(open) switches cameras and inspection_changed(open) reports ownership.
-## SeedRevealed arrives as {type: "roll", gameId, kind, seed, txHash}. IDs and seeds
-## are decimal strings. Route the active game's roll or send seed: null to clear it.
-## Wallet commands: connectWallet, faucet, revealBalance, fund, approveOperator(mode).
-## Leaderboard command: loadLeaderboard(offset, limit, mode), mode "pve" or "pvp".
-## Use explorer_tx_base for the deployed chain's Etherscan transaction URL prefix.
+## Mount terminal.tscn in the room's 3D viewport and call bind_view(world_container).
+## bind_bridge(dispatch) takes a synchronous dispatch(command, args) callback that
+## returns the JS requestId for loadLeaderboard. Replies arrive later via apply_message.
+## The host's director owns poll() and forwards wallet, session, deskReset, match,
+## roll, leaderboard and command completions in order. Route board read errors here
+## independently of desk errors. Serialize writes across views and use
+## set_wallet_blocked() during other writes or wallet request recovery.
+## Call reload_leaderboard() after binding to populate the physical screen.
+## inspect(open) switches cameras. inspection_changed(open) reports input ownership.
 
-signal command_requested(command: String, args: Array)
 signal inspection_changed(open: bool)
 
 const Board := preload("res://ui/board/leaderboard.gd")
@@ -37,7 +34,9 @@ var _room_camera: Camera3D
 var _room_shrink := 1
 var _inspecting := false
 var _page_requested := false
-var _player: Variant = null
+var _game_mode := ""
+var _game_id := ""
+var _dispatch: Callable
 var _ignore_release := false
 
 @onready var _screen: SubViewport = $Screen
@@ -52,7 +51,7 @@ func _ready() -> void:
 	var glass_material := _glass.material_override.duplicate() as ShaderMaterial
 	glass_material.set_shader_parameter("picture", _screen.get_texture())
 	_glass.material_override = glass_material
-	_board.load_requested.connect(_request_page)
+	_board.load_page = _request_page
 	_board.roll_requested.connect(_roll.toggle)
 	_board.exit_requested.connect(inspect.bind(false))
 	_wallet.command_requested.connect(_request_wallet)
@@ -68,6 +67,15 @@ func bind_view(world_container: SubViewportContainer) -> void:
 		_world_view.add_child(_pointer)
 		_world_view.resized.connect(_fit_camera)
 	_fit_camera()
+
+
+func bind_bridge(dispatch: Callable) -> void:
+	_dispatch = dispatch
+	set_wallet_blocked(not dispatch.is_valid())
+
+
+func set_wallet_blocked(blocked: bool) -> void:
+	_wallet.set_blocked(blocked)
 
 
 func _exit_tree() -> void:
@@ -95,47 +103,55 @@ func inspect(open: bool) -> void:
 
 
 func reload_leaderboard() -> void:
-	_board.reload()
+	if _dispatch.is_valid():
+		_board.reload()
 
 
 func apply_message(message: Dictionary) -> void:
 	match message.type:
 		"wallet":
-			_wallet.apply_wallet(message)
-			_update_player(message.address if message.connected else null)
+			if _wallet.apply_wallet(message):
+				_set_game("", "")
+				_board.clear_player_rank()
+				if _page_requested:
+					reload_leaderboard()
 		"session":
 			_wallet.set_session_funded(message.funded)
+		"deskReset":
+			_set_game("", "")
+		"match":
+			_set_game(message.mode, message.gameId)
 		"leaderboard":
 			_board.apply_leaderboard(message)
 		"roll":
-			_roll.apply_roll(message)
-			_board.set_roll_available(_roll.has_roll())
+			if not _game_id.is_empty() and message.mode == _game_mode and message.gameId == _game_id:
+				_roll.apply_roll(message)
+				_board.set_roll_available(_roll.has_roll())
+		"error":
+			if message.command == "loadLeaderboard":
+				_board.load_failed(message.requestId)
+			elif message.requestId == null:
+				_wallet.complete_command(message.command, message.message)
+		"idle":
+			_wallet.complete_command(message.command)
 
 
-func command_failed(command: String, message_key := "") -> void:
-	match command:
-		"loadLeaderboard":
-			_board.load_failed()
-		"connectWallet", "faucet", "approveOperator", "revealBalance", "fund":
-			_wallet.command_failed(message_key)
-
-
-func _update_player(player: Variant) -> void:
-	if _player == player:
+func _set_game(mode: String, game_id: String) -> void:
+	if _game_mode == mode and _game_id == game_id:
 		return
-	_player = player
-	_board.clear_player_rank()
-	if _page_requested:
-		reload_leaderboard.call_deferred()
+	_game_mode = mode
+	_game_id = game_id
+	_roll.clear()
+	_board.set_roll_available(false)
 
 
-func _request_page(offset: int, limit: int, mode: String) -> void:
+func _request_page(offset: int, limit: int, mode: String) -> Variant:
 	_page_requested = true
-	command_requested.emit("loadLeaderboard", [offset, limit, mode])
+	return _dispatch.call("loadLeaderboard", [offset, limit, mode])
 
 
 func _request_wallet(command: String, args: Array) -> void:
-	command_requested.emit(command, args)
+	_dispatch.call(command, args)
 
 
 func _open_transaction(tx_hash: String) -> void:
@@ -148,11 +164,11 @@ func _fit_camera() -> void:
 	var aspect := _world_view.size.x / maxf(_world_view.size.y, 1.0)
 	var wide := smoothstep(0.75, 1.7, aspect)
 	var distance := lerpf(1.07, 3.5, wide)
-	var half_height := maxf(lerpf(0.93, 1.06, wide), 0.745 / maxf(aspect, 0.01))
+	var half_height := maxf(lerpf(0.93, 0.875, wide), 0.745 / maxf(aspect, 0.01))
 	_camera.fov = rad_to_deg(2.0 * atan(half_height / distance))
 	# Keep the phone centered on the terminal and put the entity beside it on wide screens.
-	var shift := clampf(half_height * aspect - 0.82, 0.0, 1.06)
-	_camera.position = Vector3(shift, -0.08 * wide, GLASS_DEPTH + distance)
+	var shift := 0.16 * half_height * aspect * wide
+	_camera.position = Vector3(shift, -0.02 * wide, GLASS_DEPTH + distance)
 
 
 func _route_input(event: InputEvent) -> void:

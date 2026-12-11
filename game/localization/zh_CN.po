@@ -112,6 +112,9 @@ msgstr "排行榜"
 msgid "BOARD_PVE"
 msgstr "人机"
 
+msgid "BOARD_PVE_WINS"
+msgstr "PvE 胜场"
+
 msgid "BOARD_PVP"
 msgstr "对战"
 

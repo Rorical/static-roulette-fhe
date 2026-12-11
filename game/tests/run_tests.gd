@@ -21,7 +21,11 @@ class ErrorCounter:
 		count += 1
 
 
-func _init() -> void:
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
 	var error_counter := ErrorCounter.new()
 	OS.add_logger(error_counter)
 
@@ -31,6 +35,11 @@ func _init() -> void:
 		if not file_name.ends_with("_test.gd"):
 			continue
 		var script: GDScript = load(TEST_DIRECTORY.path_join(file_name))
+		if script == null or not script.can_instantiate():
+			test_count += 1
+			failed_count += 1
+			print("FAILED %s could not load test script" % file_name)
+			continue
 		for method in script.get_script_method_list():
 			var method_name: String = method.name
 			if not method_name.begins_with("test_"):

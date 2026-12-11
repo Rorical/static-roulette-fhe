@@ -112,6 +112,9 @@ msgstr "Leaderboard"
 msgid "BOARD_PVE"
 msgstr "PvE"
 
+msgid "BOARD_PVE_WINS"
+msgstr "PvE wins"
+
 msgid "BOARD_PVP"
 msgstr "PvP"
 
