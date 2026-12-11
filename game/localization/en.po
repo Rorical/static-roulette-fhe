@@ -104,3 +104,100 @@ msgstr "Monitoring headphones"
 
 msgid "ERR_BROWSER"
 msgstr "Open the game in a secure browser tab."
+
+# lobby
+msgid "LOBBY_CHANNEL"
+msgstr "Channel select"
+
+msgid "LOBBY_ENTITY"
+msgstr "The Entity"
+
+msgid "LOBBY_RANKED"
+msgstr "Ranked Line"
+
+msgid "LOBBY_PRIVATE"
+msgstr "Private Line"
+
+msgid "LOBBY_STAKE"
+msgstr "STAKE / CHIP"
+
+msgid "LOBBY_GAME_ID"
+msgstr "Game ID"
+
+msgid "LOBBY_BACK"
+msgstr "Back"
+
+msgid "LOBBY_START"
+msgstr "Start"
+
+msgid "LOBBY_DIAL"
+msgstr "Dial"
+
+msgid "LOBBY_HOST"
+msgstr "Open Line"
+
+msgid "LOBBY_JOIN"
+msgstr "Join"
+
+msgid "LOBBY_RINGING"
+msgstr "Calling…"
+
+msgid "LOBBY_LOCKED"
+msgstr "Line picked up"
+
+msgid "LOBBY_HANG_UP"
+msgstr "Hang Up"
+
+msgid "LOBBY_COPY"
+msgstr "Copy Invite"
+
+msgid "LOBBY_COPIED"
+msgstr "Invite copied"
+
+msgid "LOBBY_PAYOUT"
+msgstr "PAYOUT"
+
+msgid "LOBBY_DECODING"
+msgstr "Decrypting…"
+
+msgid "LOBBY_RETURN"
+msgstr "Switchboard"
+
+msgid "LOBBY_SENDING"
+msgstr "Sending…"
+
+msgid "LOBBY_CONNECT"
+msgstr "Connect Wallet"
+
+msgid "LOBBY_APPROVE"
+msgstr "Authorize CHIP"
+
+msgid "LOBBY_FUND"
+msgstr "Fund Session"
+
+msgid "LOBBY_AMOUNT"
+msgstr "%s CHIP"
+
+msgid "LOBBY_LOWER"
+msgstr "Lower stake"
+
+msgid "LOBBY_RAISE"
+msgstr "Raise stake"
+
+msgid "LOBBY_VERIFYING"
+msgstr "Checking deposits…"
+
+msgid "LOBBY_REFUNDED"
+msgstr "Deposits returned"
+
+msgid "LOBBY_REVEAL"
+msgstr "Reveal Payout"
+
+msgid "LOBBY_SEALED"
+msgstr "— — —"
+
+msgid "LOBBY_ACCEPTED"
+msgstr "Stake accepted · %s CHIP"
+
+msgid "LOBBY_INVITE_TAKEN"
+msgstr "That seat is taken"
