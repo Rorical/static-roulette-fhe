@@ -490,3 +490,112 @@ msgstr "Exit drill"
 
 msgid "TUT_DRILL_NOTE"
 msgstr "Drill instructions"
+
+# achievements
+msgid "ACHIEVEMENTS_ARCHIVE"
+msgstr "Tape archive"
+
+msgid "ACHIEVEMENTS_BACK"
+msgstr "Back to room"
+
+msgid "ACHIEVEMENTS_CLAIM"
+msgstr "Claim"
+
+msgid "ACHIEVEMENTS_CLAIMING"
+msgstr "Claiming…"
+
+msgid "ACHIEVEMENTS_RETRY"
+msgstr "Retry claim"
+
+msgid "ACHIEVEMENTS_LOADING"
+msgstr "Loading the collection…"
+
+msgid "ACHIEVEMENTS_LOAD_FAILED"
+msgstr "Couldn’t load the collection."
+
+msgid "ACHIEVEMENTS_VERIFY_CLAIM"
+msgstr "Refresh ownership before retrying."
+
+msgid "ACHIEVEMENTS_REFRESH"
+msgstr "Refresh"
+
+msgid "ACHIEVEMENTS_EXPLORER"
+msgstr "Etherscan ↗"
+
+msgid "ACHIEVEMENTS_COMMON"
+msgstr "Common"
+
+msgid "ACHIEVEMENTS_UNCOMMON"
+msgstr "Uncommon"
+
+msgid "ACHIEVEMENTS_RARE"
+msgstr "Rare"
+
+msgid "ACHIEVEMENTS_EPIC"
+msgstr "Epic"
+
+msgid "ACHIEVEMENT_FIRST_LISTEN_TITLE"
+msgstr "First Listen"
+
+msgid "ACHIEVEMENT_FIRST_LISTEN_CONDITION"
+msgstr "Finish a match. In PvP, only one player can use that match to claim First Listen."
+
+msgid "ACHIEVEMENT_BANISHED_TITLE"
+msgstr "Banished"
+
+msgid "ACHIEVEMENT_BANISHED_CONDITION"
+msgstr "Defeat the entity for the first time."
+
+msgid "ACHIEVEMENT_BY_A_THREAD_TITLE"
+msgstr "By a Thread"
+
+msgid "ACHIEVEMENT_BY_A_THREAD_CONDITION"
+msgstr "Win with exactly 1 sanity left."
+
+msgid "ACHIEVEMENT_STATIC_STORM_TITLE"
+msgstr "Static Storm"
+
+msgid "ACHIEVEMENT_STATIC_STORM_CONDITION"
+msgstr "Win a game that reached overload."
+
+msgid "ACHIEVEMENT_LONG_NIGHT_TITLE"
+msgstr "Long Night"
+
+msgid "ACHIEVEMENT_LONG_NIGHT_CONDITION"
+msgstr "Win in round 4 or later."
+
+msgid "ACHIEVEMENT_STEADY_HAND_TITLE"
+msgstr "Steady Hand"
+
+msgid "ACHIEVEMENT_STEADY_HAND_CONDITION"
+msgstr "Reach a best streak of at least 3 wins."
+
+msgid "ACHIEVEMENT_UNTOUCHABLE_TITLE"
+msgstr "Untouchable"
+
+msgid "ACHIEVEMENT_UNTOUCHABLE_CONDITION"
+msgstr "Reach a best streak of at least 5 wins."
+
+msgid "ACHIEVEMENT_OPEN_LINE_TITLE"
+msgstr "Open Line"
+
+msgid "ACHIEVEMENT_OPEN_LINE_CONDITION"
+msgstr "Earn a PvP win."
+
+msgid "ACHIEVEMENT_HIGH_WIRE_TITLE"
+msgstr "High Wire"
+
+msgid "ACHIEVEMENT_HIGH_WIRE_CONDITION"
+msgstr "Win at the 1,000 CHIP PvP tier."
+
+msgid "ACHIEVEMENT_SIGNAL_STRENGTH_TITLE"
+msgstr "Signal Strength"
+
+msgid "ACHIEVEMENT_SIGNAL_STRENGTH_CONDITION"
+msgstr "Have a current PvP rating of at least 1,300."
+
+msgid "ACHIEVEMENT_REGULAR_TITLE"
+msgstr "Regular"
+
+msgid "ACHIEVEMENT_REGULAR_CONDITION"
+msgstr "Finish 10 games."
