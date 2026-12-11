@@ -14,7 +14,6 @@ import { MainWallet } from "./main-wallet";
 import { OwnerAmounts } from "./owner-amounts";
 import { TransactionJournal, type OwnerIntent, type PendingTransaction } from "./transaction-journal";
 
-const CLAIM_GAS = 500_000n;
 const FUND_AMOUNT = parseEther("0.01");
 const MINIMUM_BALANCE = parseEther("0.0001");
 const OPERATOR_SECONDS = 30 * 24 * 60 * 60;
@@ -596,9 +595,8 @@ export class ChainSession {
     const player = this.owner();
     const data = await this.achievements.claimData(player.wallet.address, id, gameId, mode);
     if (this.player !== player) throw new InterfaceError("ERR_WALLET_CHANGED");
-    await player.wallet.send("claimAchievement", {
-      to: this.addresses.achievements, data, gas: toQuantity(CLAIM_GAS),
-    });
+    // Let the wallet estimate the mint against the current chain state.
+    await player.wallet.send("claimAchievement", { to: this.addresses.achievements, data });
     if (this.player !== player) throw new InterfaceError("ERR_WALLET_CHANGED");
     await this.loadAchievements();
   }
