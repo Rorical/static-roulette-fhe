@@ -29,10 +29,13 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("1_lobby")
 
-[node name="Console" type="PanelContainer" parent="."]
+[node name="Display" type="CanvasLayer" parent="."]
+layer = 3
+
+[node name="Console" type="PanelContainer" parent="Display"]
 script = ExtResource("2_console")
 
-[node name="StakeReceipt" type="Label" parent="."]
+[node name="StakeReceipt" type="Label" parent="Display"]
 visible = false
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.78, 0.91, 0.75, 1)

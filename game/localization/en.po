@@ -649,8 +649,8 @@ msgstr "Contaminated"
 msgid "TRAINING_LOAD"
 msgstr "Load mix"
 
-msgid "TRAINING_RESTOCK"
-msgstr "Restock item"
+msgid "TRAINING_RESTOCK_COUNT"
+msgstr "Restock item  ·  %d / %d"
 
 msgid "TRAINING_RESET"
 msgstr "Reset duel"
@@ -667,11 +667,8 @@ msgstr "Load %d  ·  ○ White noise %d  ● Contaminated %d"
 msgid "TRAINING_ORDER"
 msgstr "Cheat · Next to last   %s"
 
-msgid "TRAINING_CHEAT_OFF"
-msgstr "ORDER CHEAT\nOFF"
-
-msgid "TRAINING_CHEAT_ON"
-msgstr "ORDER CHEAT\nON"
+msgid "TRAINING_CHEAT"
+msgstr "ORDER CHEAT"
 
 msgid "TRAINING_SCOPE_EFFECT"
 msgstr "Read the tape in the deck. The reading stays with that tape until it is played or ejected."

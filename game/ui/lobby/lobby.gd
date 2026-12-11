@@ -50,8 +50,9 @@ var _wait_stage := ""
 var _saved_drill := false
 var _training_menu := false
 
-@onready var _console: LobbyConsole = $Console
-@onready var _stake_receipt: Label = $StakeReceipt
+@onready var _display: CanvasLayer = $Display
+@onready var _console: LobbyConsole = $Display/Console
+@onready var _stake_receipt: Label = $Display/StakeReceipt
 
 
 func _ready() -> void:
@@ -59,15 +60,24 @@ func _ready() -> void:
 	# at its own size so the pixel glyphs survive that cancellation.
 	var lobby_font := PIXEL_FONT.duplicate() as FontFile
 	lobby_font.oversampling = 1.0
-	theme = Theme.new()
-	theme.default_font = lobby_font
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var display_theme := Theme.new()
+	display_theme.default_font = lobby_font
+	for panel: Control in [_console, _stake_receipt]:
+		panel.theme = display_theme
+		panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	visibility_changed.connect(_sync_display)
+	_sync_display()
 	get_viewport().size_changed.connect(_fit_console)
 	_console.minimum_size_changed.connect(_fit_console.call_deferred)
 	_session.desk_changed.connect(desk_changed.emit)
 	_session.desk_cleared.connect(_on_desk_cleared)
 	_session.queue_sync_needed.connect(_sync_after_cancel.call_deferred)
 	open_lobby()
+
+
+# Keep the switchboard above the room's VHS pass, including during signal effects.
+func _sync_display() -> void:
+	_display.visible = is_visible_in_tree()
 
 
 func _notification(what: int) -> void:

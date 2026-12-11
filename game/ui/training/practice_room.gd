@@ -4,6 +4,7 @@ signal exited
 
 const LocalDeskRoom := preload("res://ui/training/local_desk_room.gd")
 const SandboxDuel := preload("res://ui/training/sandbox_duel.gd")
+const HoverTag := preload("res://ui/training/practice_hover_tag.gd")
 const Console := preload("res://ui/training/practice_console.gd")
 
 var duel: SandboxDuel
@@ -27,19 +28,20 @@ func _ready() -> void:
 	var world := room.get_node("World/Viewport")
 	_desk = world.get_node("Desk")
 	_camera = world.get_node("Camera")
-	_camera.position = Vector3(-0.03, 0.72, 1.44)
-	_camera.rotation_degrees.x = -21.0
-	_camera.fov = 93.0
-	_camera.v_offset = -0.18
 	_entity = world.get_node("Unnamable")
 	_beacon = world.get_node("WarningBeacon")
 	_sounds = room.get_node("DuelSounds")
 	_switch = _desk.get_node("TimeoutSwitch")
+	var tag: Label = room.get_node("Instruments/HoverTag")
+	tag.set_script(HoverTag)
+	tag.view = room.get_node("World")
+	tag.camera = _camera
+	tag.owner = null
+	tag.get_parent().remove_child(tag)
+	_console.add_child(tag)
 	add_child(room)
-	_switch.position = Vector3(0.29, 0.0, 0.70)
-	var legend: Label3D = _switch.get_node("Legend")
-	legend.position.y = 0.133
-	legend.pixel_size = 0.00128
+	_switch.position = Vector3(0.34, 0.0, 0.30)
+	_fit_switch_plate()
 	_switch.show_for_match(true)
 	_switch.pressed.connect(_toggle_order)
 	_desk.action_chosen.connect(_on_player_action)
@@ -52,6 +54,23 @@ func _ready() -> void:
 	_console.reset_requested.connect(reset)
 	_console.leave_requested.connect(leave)
 	load_mix(4, 2)
+
+
+func _fit_switch_plate() -> void:
+	var plate: MeshInstance3D = _switch.get_node("Housing/Legend")
+	plate.position.x = -0.064
+	plate.scale.x = 0.60
+	for path in ["Housing/Collar", "Housing/Plunger", "Pilot"]:
+		var part: Node3D = _switch.get_node(path)
+		part.position.x = 0.084
+
+	var legend: Label3D = _switch.get_node("Legend")
+	legend.position = plate.position + plate.basis.y.normalized() * 0.004
+	legend.rotation.x = plate.rotation.x - PI / 2.0
+	legend.font_size = 30
+	legend.pixel_size = 0.0008
+	legend.double_sided = false
+	legend.text = "TRAINING_CHEAT"
 
 
 func load_mix(total: int, dirty: int) -> void:
@@ -177,8 +196,6 @@ func _toggle_order() -> void:
 
 
 func _refresh_readout() -> void:
-	var legend := _switch.get_node("Legend") as Label3D
-	legend.text = "TRAINING_CHEAT_ON" if _reveal_order else "TRAINING_CHEAT_OFF"
 	_switch.update_lamp(true, 1.0 if _reveal_order else 0.25)
 	_console.update_duel(duel, _deal_dirty, _playing, _reveal_order)
 

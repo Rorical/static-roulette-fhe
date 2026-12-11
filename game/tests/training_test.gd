@@ -93,7 +93,11 @@ func test_practice_leaves_during_play_and_restores_the_lobby() -> void:
 	var before := calls.duplicate()
 	lobby.training_requested.emit(WagerLobby.TrainingDestination.PRACTICE)
 	var practice: Node = room.get_child(-1)
-	check(not lobby.visible, "lobby is hidden during practice")
+	check(not lobby.visible and not lobby._display.visible, "lobby and its display are hidden during practice")
+	check(lobby._display.layer > room.get_node("Tape").layer, "key text is drawn above the VHS effect")
+	var live_camera: SeatCamera = room.get_node("World/Viewport/Camera")
+	check_equal(practice._camera._landscape_rest, live_camera._landscape_rest, "practice uses the normal seat")
+	check_equal(practice._camera._landscape_fov, live_camera._landscape_fov, "practice uses the normal field of view")
 	practice._desk.action_chosen.emit(DuelAction.play_to_speaker())
 	practice._console.leave_requested.emit()
 	var tree := Engine.get_main_loop() as SceneTree

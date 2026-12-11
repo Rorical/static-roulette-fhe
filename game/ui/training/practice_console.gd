@@ -14,13 +14,11 @@ var _title: Label
 var _state: Label
 var _counts: Label
 var _order: Label
-var _tray_status: Label
 var _total := OptionButton.new()
 var _dirty := OptionButton.new()
 var _stock := OptionButton.new()
 var _load: Button
 var _reset: Button
-var _wide := BoxContainer.new()
 var _total_at_deal := 4
 
 
@@ -45,7 +43,7 @@ func update_duel(duel: Duel, dirty_at_deal: int, busy: bool, reveal: bool) -> vo
 	_state.text = tr(state)
 	_counts.text = tr("TRAINING_LOAD_COUNTS") % [duel.round_number, _total_at_deal - dirty_at_deal, dirty_at_deal]
 	var stock_count := duel.sides[Desk.PLAYER_SIDE].items.size()
-	_tray_status.text = "%d / %d" % [stock_count, Duel.ITEM_SLOTS]
+	_stock.set_item_text(0, tr("TRAINING_RESTOCK_COUNT") % [stock_count, Duel.ITEM_SLOTS])
 	_stock.disabled = busy or stock_count >= Duel.ITEM_SLOTS or duel.winner != Duel.NO_WINNER
 	_order.visible = reveal
 	if reveal:
@@ -85,10 +83,11 @@ func _build_readout() -> void:
 
 
 func _build_controls() -> void:
-	_rows.add_child(_wide)
-	_wide.add_theme_constant_override("separation", 6)
+	var control_groups := VBoxContainer.new()
+	control_groups.add_theme_constant_override("separation", 6)
+	_rows.add_child(control_groups)
 	var mix := HBoxContainer.new()
-	_wide.add_child(mix)
+	control_groups.add_child(mix)
 	mix.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mix.add_child(_dial("TRAINING_TOTAL", _total))
 	mix.add_child(_dial("TRAINING_CONTAMINATED_COUNT", _dirty))
@@ -100,23 +99,17 @@ func _build_controls() -> void:
 	_load.size_flags_vertical = Control.SIZE_SHRINK_END
 	mix.add_child(_load)
 
-	var supply := HBoxContainer.new()
-	supply.add_theme_constant_override("separation", 6)
-	_wide.add_child(supply)
-	supply.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_option(_stock)
 	_stock.size_flags_vertical = Control.SIZE_SHRINK_END
 	_stock.fit_to_longest_item = false
 	_stock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_stock.add_item(tr("TRAINING_RESTOCK"))
+	_stock.add_item("")
 	_stock.set_item_disabled(0, true)
 	for item in Catalog.ITEMS:
 		_stock.add_item(tr(ItemLook.NAMES[item]), item)
 	_stock.select(0)
 	_stock.item_selected.connect(_restock)
-	supply.add_child(_stock)
-	_tray_status = Style.label("", 15, Style.DIM)
-	supply.add_child(_tray_status)
+	control_groups.add_child(_stock)
 
 	var footer := HBoxContainer.new()
 	_rows.add_child(footer)
@@ -163,11 +156,7 @@ func _fit() -> void:
 	var canvas := get_viewport().get_visible_rect().size
 	var window := Vector2(get_window().size)
 	var units := canvas.x / maxf(window.x, 1.0)
-	var width := minf(window.x - 24.0, 696.0)
-	_wide.vertical = window.x < 680.0
+	var width := minf(window.x - 24.0, 366.0)
 	_panel.scale = Vector2.ONE * units
 	_panel.size = Vector2(width, _panel.get_combined_minimum_size().y)
-	_panel.position = Vector2(
-		(canvas.x - width * units) * 0.5,
-		canvas.y - (_panel.size.y + 12.0) * units
-	).round()
+	_panel.position = Vector2(canvas.x - (width + 12.0) * units, 12.0 * units).round()

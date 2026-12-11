@@ -649,8 +649,8 @@ msgstr "污染磁带"
 msgid "TRAINING_LOAD"
 msgstr "装载配比"
 
-msgid "TRAINING_RESTOCK"
-msgstr "补给道具"
+msgid "TRAINING_RESTOCK_COUNT"
+msgstr "补给道具  ·  %d / %d"
 
 msgid "TRAINING_RESET"
 msgstr "重置对局"
@@ -667,11 +667,8 @@ msgstr "第 %d 轮  ·  ○ 白噪声 %d  ● 污染 %d"
 msgid "TRAINING_ORDER"
 msgstr "作弊 · 播放顺序   %s"
 
-msgid "TRAINING_CHEAT_OFF"
-msgstr "顺序作弊\n关"
-
-msgid "TRAINING_CHEAT_ON"
-msgstr "顺序作弊\n开"
+msgid "TRAINING_CHEAT"
+msgstr "顺序作弊"
 
 msgid "TRAINING_SCOPE_EFFECT"
 msgstr "读取卡座中磁带的类型。读数会保留在这盘磁带上，直到它被播放或弹出。"
