@@ -57,8 +57,7 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
         bool pendingToSpeaker;
         bytes32 pendingSeed;
         Item pendingItem;
-        bytes32 pendingHostOk;
-        bytes32 pendingGuestOk;
+        bytes32 pendingDepositsOk;
         uint8 tier;
         uint64 deadline;
     }
@@ -85,7 +84,12 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
     uint8 internal constant SPEAKER = 8;
     uint8 internal constant HEADPHONES = 9;
 
-    /// @notice A duel was created.
+    /// @notice An owner opened a game.
+    /// @param gameId The new game.
+    /// @param owner The main wallet opening the game.
+    /// @param session The key authorized for seat zero.
+    event GameCreated(uint256 indexed gameId, address indexed owner, address session);
+    /// @notice A duel's first side was settled and its first round dealt.
     /// @param gameId The game affected.
     /// @param player The human player.
     /// @param firstSide The side that acts first.

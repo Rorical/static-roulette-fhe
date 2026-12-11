@@ -1,8 +1,17 @@
 import { expect } from "chai";
 import { ethers, fhevm } from "hardhat";
 
-import { confirmed, decryptPending, Item, Pending, playFullGame } from "./duel-client";
-import { configure, deployHarness, expandSeed, expectDenied, play, resolve, setFixtureRolls } from "./duel-fixture";
+import { approveGame, confirmed, decryptPending, Item, Pending, playFullGame, startPve } from "./duel-client";
+import {
+  configure,
+  deployHarness,
+  deployMockEconomy,
+  expandSeed,
+  expectDenied,
+  play,
+  resolve,
+  setFixtureRolls,
+} from "./duel-fixture";
 
 describe("StaticRoulette rules", function () {
   before(function () {
@@ -162,7 +171,7 @@ describe("StaticRoulette rules", function () {
     await confirmed(roulette.useItem(id, Item.Jammer));
     await expect(roulette.useItem(id, Item.Jammer)).to.be.revertedWithCustomError(roulette, "ItemUnavailable");
     await play(roulette, id, true);
-    expect(await decryptPending(await roulette.getGame(id))).to.have.property("value", 36n);
+    expect(await decryptPending(roulette, id)).to.have.property("value", 36n);
     await resolve(roulette, id);
     const kept = await roulette.getGame(id);
     expect(kept.jammed[1]).to.equal(true);
@@ -253,7 +262,7 @@ describe("StaticRoulette rules", function () {
     const id = await configure(roulette, [false, true, true]);
     await expect(roulette.connect(outsider).play(id, true)).to.be.revertedWithCustomError(roulette, "WrongTurn");
     await confirmed(roulette.play(id, false));
-    const first = await decryptPending(await roulette.getGame(id));
+    const first = await decryptPending(roulette, id);
     await expect(
       roulette.resolve(
         id,
@@ -269,9 +278,10 @@ describe("StaticRoulette rules", function () {
     );
 
     await confirmed(roulette.play(id, true));
-    const second = await decryptPending(await roulette.getGame(id));
+    const second = await decryptPending(roulette, id);
     await expect(roulette.resolve(id, second.cleartexts, first.proof)).to.be.reverted;
-    await confirmed(roulette.startGame(player.address));
+    await approveGame(await roulette.chips(), await roulette.getAddress(), player);
+    await confirmed(startPve(roulette, player, player.address));
     expect(await roulette.currentGameOf(player.address)).to.be.greaterThan(id);
     expect((await roulette.getGame(id)).status).to.equal(3n);
     await expect(roulette.resolve(id, second.cleartexts, second.proof)).to.be.revertedWithCustomError(
@@ -286,14 +296,14 @@ describe("StaticRoulette rules", function () {
 
     await confirmed(roulette.play(id, false));
     const firstHandle = (await roulette.getGame(id)).pendingHandle;
-    const first = await decryptPending(await roulette.getGame(id));
+    const first = await decryptPending(roulette, id);
     expect(first.value).to.equal(36n);
     await confirmed(roulette.resolve(id, first.cleartexts, first.proof));
 
     await confirmed(roulette.play(id, false));
     const secondHandle = (await roulette.getGame(id)).pendingHandle;
     expect(secondHandle).not.to.equal(firstHandle);
-    const second = await decryptPending(await roulette.getGame(id));
+    const second = await decryptPending(roulette, id);
     expect(second.value).to.equal(first.value);
     await expect(roulette.resolve(id, second.cleartexts, first.proof)).to.be.reverted;
     expect((await roulette.getGame(id)).head).to.equal(1n);
@@ -303,7 +313,8 @@ describe("StaticRoulette rules", function () {
 
   it("locks each public draw until verification and expands the first deal deterministically", async function () {
     const { roulette, player, outsider } = await deployHarness();
-    await confirmed(roulette.startGame(outsider.address));
+    await approveGame(await roulette.chips(), await roulette.getAddress(), player);
+    await confirmed(startPve(roulette, player, outsider.address));
     const id = await roulette.currentGameOf(player.address);
     const committed = await roulette.getGame(id);
     expect(committed.pending).to.equal(Pending.Start);
@@ -315,7 +326,7 @@ describe("StaticRoulette rules", function () {
       "OutcomeAlreadyPending",
     );
 
-    const reveal = await decryptPending(committed);
+    const reveal = await decryptPending(roulette, id);
     const forged = ethers.AbiCoder.defaultAbiCoder().encode(["uint64"], [reveal.seed ^ 1n]);
     await expect(roulette.resolve(id, forged, reveal.proof)).to.be.reverted;
     expect(await roulette.getGame(id)).to.deep.equal(committed);
@@ -338,11 +349,15 @@ describe("StaticRoulette rules", function () {
   });
 
   it("plays the deployed interface to a winner using the client loop", async function () {
-    const [player] = await ethers.getSigners();
-    const roulette = await ethers.deployContract("StaticRoulette");
+    const [player, session] = await ethers.getSigners();
+    const { chips, leaderboard } = await deployMockEconomy();
+    const roulette = await ethers.deployContract("StaticRoulette", [
+      await chips.getAddress(),
+      await leaderboard.getAddress(),
+    ]);
     await roulette.waitForDeployment();
     const actions: string[] = [];
-    await playFullGame(roulette, player.address, ({ action }) => actions.push(action));
+    await playFullGame(roulette, player, ({ action }) => actions.push(action), undefined, session);
     expect(actions).to.include("resolve");
   });
 });

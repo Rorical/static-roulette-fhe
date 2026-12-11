@@ -17,7 +17,7 @@ describe("StaticRoulette Sepolia", function () {
     // Leave headroom for an eight-tape deal and its FHE operations.
     const result = await playFullGame(
       roulette,
-      player.address,
+      player,
       (sample) => {
         if (metrics) appendFileSync(metrics, JSON.stringify(sample) + "\n");
       },

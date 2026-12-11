@@ -11,13 +11,14 @@ abstract contract StaticRouletteEntity is StaticRouletteGame {
     function _actEntity(uint256 gameId, Game storage game) internal {
         GameView storage state = game.state;
         uint32 round = state.roundNumber;
-        // A monitor with no unread tapes can redraw itself. Limit gas even when no tape is spent.
+        // Immediate items shrink the inventory. Random items stop the batch at commitment.
         for (uint8 step; step < 8; ++step) {
             if (state.activeSide != 1 || state.winner != NO_WINNER || state.roundNumber != round) return;
             (Item item, uint256 index) = _publicItem(state);
             if (index != ITEM_SLOTS) {
                 if (_randomItem(item)) {
-                    _publish(gameId, state, Pending.ENTITY, FHE.asEuint8(uint8(item) << 2));
+                    state.pendingItem = item;
+                    _publish(gameId, state, Pending.ITEM, euint8.wrap(0));
                     return;
                 }
                 _useItem(gameId, game, item, index, Rolls(0, 0));

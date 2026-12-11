@@ -3,7 +3,7 @@ import { expect } from "chai";
 import type { TransactionReceipt } from "ethers";
 import { fhevm } from "hardhat";
 
-import { confirmed, decryptPending, Item } from "./duel-client";
+import { confirmed, decryptPending, Item, Pending } from "./duel-client";
 import { configure, deployHarness, expectDenied, play, resolve, setFixtureRolls } from "./duel-fixture";
 
 describe("StaticRoulette entity", function () {
@@ -22,9 +22,9 @@ describe("StaticRoulette entity", function () {
       sanity: [5, 4],
     });
     const receipts = [await confirmed(roulette.connect(outsider).advanceEntity(id))];
-    expect((await decryptPending(await roulette.getGame(id))).value).to.equal(BigInt(Item.Grapple << 2));
+    expect((await roulette.getPending(id)).item).to.equal(BigInt(Item.Grapple));
     receipts.push(await resolve(roulette, id));
-    expect((await decryptPending(await roulette.getGame(id))).value).to.equal(BigInt(Item.Monitor << 2));
+    expect((await roulette.getPending(id)).item).to.equal(BigInt(Item.Monitor));
     receipts.push(await resolve(roulette, id));
     const uses = receipts.flatMap((receipt) =>
       receipt.logs.flatMap((log) => {
@@ -38,7 +38,7 @@ describe("StaticRoulette entity", function () {
     expect(game.jammed).to.deep.equal([true, false]);
     expect(game.knownMask[0]).to.equal(0n);
     expect(game.knownMask[1] & 1n).to.equal(1n);
-    expect((await decryptPending(game)).value).to.equal(33n);
+    expect((await decryptPending(roulette, id)).value).to.equal(33n);
 
     const address = await roulette.getAddress();
     for (const handle of (await roulette.tapeHandles(id)).contaminated) {
@@ -59,7 +59,7 @@ describe("StaticRoulette entity", function () {
     await confirmed(roulette.advanceEntity(id));
     const game = await roulette.getGame(id);
     expect(game.items[1]).to.deep.equal(items.map(BigInt));
-    expect((await decryptPending(game)).value).to.equal(33n);
+    expect((await decryptPending(roulette, id)).value).to.equal(33n);
   });
 
   for (const entry of [
@@ -124,7 +124,7 @@ describe("StaticRoulette entity", function () {
       await confirmed(roulette.advanceEntity(id));
       const game = await roulette.getGame(id);
       expect(game.pending).to.equal(2n);
-      expect((await decryptPending(game)).value).to.equal(BigInt(entry.expected));
+      expect((await decryptPending(roulette, id)).value).to.equal(BigInt(entry.expected));
     });
   }
 
@@ -136,9 +136,9 @@ describe("StaticRoulette entity", function () {
       amplified: true,
     });
     await confirmed(roulette.advanceEntity(id));
-    expect((await decryptPending(await roulette.getGame(id))).value).to.equal(12n);
+    expect((await decryptPending(roulette, id)).value).to.equal(12n);
     await resolve(roulette, id);
-    expect((await decryptPending(await roulette.getGame(id))).value).to.equal(35n);
+    expect((await decryptPending(roulette, id)).value).to.equal(35n);
   });
 
   it("preserves the entity overwrite flag privately and skips amp when it changed the head", async function () {
@@ -149,12 +149,12 @@ describe("StaticRoulette entity", function () {
       sanity: [4, 5],
     });
     await confirmed(roulette.advanceEntity(id));
-    expect((await decryptPending(await roulette.getGame(id))).value).to.equal(12n);
+    expect((await decryptPending(roulette, id)).value).to.equal(12n);
     await resolve(roulette, id);
     const game = await roulette.getGame(id);
     expect(game.knownMask).to.deep.equal([1n, 1n]);
     expect(game.items[1]).to.deep.equal([6n]);
-    expect((await decryptPending(game)).value).to.equal(33n);
+    expect((await decryptPending(roulette, id)).value).to.equal(33n);
     const flag = (await roulette.tapeHandles(id)).overwritten[0];
     const address = await roulette.getAddress();
     await expectDenied(fhevm.userDecryptEbool(flag, address, player));
@@ -182,17 +182,22 @@ describe("StaticRoulette entity", function () {
     });
     await setFixtureRolls(roulette, id, [8], ([item]) => item === Item.Monitor);
     await confirmed(roulette.connect(outsider).advanceEntity(id));
-    const first = await decryptPending(await roulette.getGame(id));
+    const first = await decryptPending(roulette, id);
     await setFixtureRolls(roulette, id, [8], ([item]) => item === Item.Earplugs);
     const receipt = await resolve(roulette, id);
     const used = receipt.logs.filter((log) => roulette.interface.parseLog(log)?.name === "ItemUsed");
     expect(used).to.have.length(1);
     const paused = await roulette.getGame(id);
-    expect([paused.head, paused.roundNumber, paused.activeSide, paused.pending]).to.deep.equal([0n, 1n, 1n, 2n]);
-    expect((await decryptPending(paused)).value).to.equal(first.value);
+    expect([paused.head, paused.roundNumber, paused.activeSide, paused.pending]).to.deep.equal([
+      0n,
+      1n,
+      1n,
+      Pending.Item,
+    ]);
+    expect((await roulette.getPending(id)).item).to.equal(BigInt(Item.Monitor));
     await expect(roulette.resolve(id, first.cleartexts, first.proof)).to.be.reverted;
     await resolve(roulette, id);
-    expect((await decryptPending(await roulette.getGame(id))).value).to.equal(36n);
+    expect((await decryptPending(roulette, id)).value).to.equal(36n);
   });
 
   it("verifies exact deal counts and measures worst-case transaction HCU with margin", async function () {
@@ -227,7 +232,7 @@ describe("StaticRoulette entity", function () {
 
     const settlement = await configure(roulette, eight, { items: [[], items], sanity: [4, 5] });
     measure("resolve and publish entity decision with seven unknown tapes", await play(roulette, settlement, true));
-    expect((await roulette.getGame(settlement)).pending).to.equal(2n);
+    expect((await roulette.getGame(settlement)).pending).to.equal(Pending.Entity);
 
     const last = await configure(roulette, [true]);
     await setFixtureRolls(roulette, last, [6], ([countOffset]) => countOffset === 5);

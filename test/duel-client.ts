@@ -1,6 +1,6 @@
-import type { ContractTransactionResponse, TransactionReceipt } from "ethers";
+import type { ContractTransactionResponse, Signer, TransactionReceipt } from "ethers";
 import { expect } from "chai";
-import { fhevm } from "hardhat";
+import { ethers, fhevm } from "hardhat";
 
 import type { StaticRoulette } from "../types";
 
@@ -17,26 +17,15 @@ export const Item = {
 
 export const Pending = { None: 0n, Play: 1n, Entity: 2n, Start: 3n, Item: 4n };
 
-type PendingState = {
-  pending: bigint;
-  pendingHandle: string;
-  pendingSeed: string;
-  pendingHostOk: string;
-  pendingGuestOk: string;
-};
-
-export async function decryptPending(game: PendingState) {
+export async function decryptPending(roulette: Pick<StaticRoulette, "getPending">, id: bigint) {
   const start = Date.now();
-  const handles = [game.pendingSeed];
-  if (game.pending === Pending.Play || game.pending === Pending.Entity) {
-    handles.unshift(game.pendingHandle);
-  } else if (game.pending === Pending.Start && BigInt(game.pendingHostOk) !== 0n) {
-    handles.push(game.pendingHostOk, game.pendingGuestOk);
-  }
+  const { kind, handles } = await roulette.getPending(id);
+  const outcome = kind === Pending.Play || kind === Pending.Entity ? handles[0] : undefined;
+  const seed = outcome ? handles[1] : handles[0];
   const result = await fhevm.publicDecrypt(handles);
   return {
-    value: result.clearValues[game.pendingHandle as `0x${string}`] as bigint | undefined,
-    seed: result.clearValues[game.pendingSeed as `0x${string}`] as bigint,
+    value: outcome ? (result.clearValues[outcome as `0x${string}`] as bigint) : undefined,
+    seed: result.clearValues[seed as `0x${string}`] as bigint,
     cleartexts: result.abiEncodedClearValues,
     proof: result.decryptionProof,
     decryptMs: Date.now() - start,
@@ -49,6 +38,20 @@ export async function confirmed(transaction: Promise<ContractTransactionResponse
   return receipt;
 }
 
+export async function startPve(roulette: StaticRoulette, owner: Signer, session: string, stake = 0n) {
+  const input = fhevm.createEncryptedInput(await roulette.getAddress(), await owner.getAddress());
+  const encrypted = await input.add64(stake).encrypt();
+  return roulette.connect(owner).startGame(encrypted.handles[0], encrypted.inputProof, session);
+}
+
+export async function approveGame(token: string, game: string, owner: Signer) {
+  const operatorAbi = ["function setOperator(address operator, uint48 until)"];
+  const chips = new ethers.Contract(token, operatorAbi, owner);
+  const block = await ethers.provider.getBlock("latest");
+  if (!block) throw new Error("Latest block unavailable");
+  await confirmed(chips.setOperator(game, block.timestamp + 86_400));
+}
+
 type TransactionSample = {
   action: string;
   hash: string;
@@ -59,9 +62,10 @@ type TransactionSample = {
 
 export async function playFullGame(
   roulette: StaticRoulette,
-  player: string,
+  owner: Signer,
   record: (sample: TransactionSample) => void,
   gasLimit?: bigint,
+  session = owner,
 ) {
   const randomActionGas = { gasLimit };
   function recordReceipt(action: string, receipt: TransactionReceipt, decryptMs?: number, outcome?: number) {
@@ -72,8 +76,10 @@ export async function playFullGame(
     recordReceipt(action, await confirmed(transaction));
   }
 
-  await submit("startGame", roulette.startGame(player, randomActionGas));
-  const gameId = await roulette.currentGameOf(player);
+  await approveGame(await roulette.chips(), await roulette.getAddress(), owner);
+  await submit("startGame", startPve(roulette, owner, await session.getAddress()));
+  const gameId = await roulette.currentGameOf(await owner.getAddress());
+  const turns = roulette.connect(session);
 
   for (let step = 0; step < 200; ++step) {
     const game = await roulette.getGame(gameId);
@@ -84,9 +90,10 @@ export async function playFullGame(
     }
 
     if (game.pending !== 0n || game.activeSide === 1n) {
-      const decrypted = game.pending !== 0n ? await decryptPending(game) : undefined;
+      let decrypted: Awaited<ReturnType<typeof decryptPending>> | undefined;
       let receipt: TransactionReceipt;
       try {
+        if (game.pending !== Pending.None) decrypted = await decryptPending(roulette, gameId);
         receipt = await confirmed(
           decrypted
             ? roulette.resolve(gameId, decrypted.cleartexts, decrypted.proof, randomActionGas)
@@ -114,11 +121,11 @@ export async function playFullGame(
 
     const items = game.items[0];
     if (!game.jammed[0] && items.includes(BigInt(Item.Overwrite)) && !(game.overwriteUsed & (1n << game.head))) {
-      await submit("useItem:overwrite", roulette.useItem(gameId, Item.Overwrite));
+      await submit("useItem:overwrite", turns.useItem(gameId, Item.Overwrite));
     } else if (!game.jammed[0] && !game.overloaded && game.sanity[0] < 5n && items.includes(BigInt(Item.Earplugs))) {
-      await submit("useItem:earplugs", roulette.useItem(gameId, Item.Earplugs));
+      await submit("useItem:earplugs", turns.useItem(gameId, Item.Earplugs));
     } else {
-      await submit("play:speaker", roulette.play(gameId, true));
+      await submit("play:speaker", turns.play(gameId, true));
     }
   }
   throw new Error("Game did not reach a winner in 200 transactions");

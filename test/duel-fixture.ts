@@ -5,35 +5,50 @@ import { confirmed, decryptPending } from "./duel-client";
 
 export async function deployHarness() {
   const [player, outsider] = await ethers.getSigners();
-  const roulette = await ethers.deployContract("StaticRouletteHarness");
+  const { chips, leaderboard } = await deployMockEconomy();
+  const roulette = await ethers.deployContract("StaticRouletteHarness", [
+    await chips.getAddress(),
+    await leaderboard.getAddress(),
+  ]);
   await roulette.waitForDeployment();
   await fhevm.assertCoprocessorInitialized(await roulette.getAddress(), "StaticRouletteHarness");
-  return { roulette, player, outsider };
+  return { roulette, player, outsider, chips, leaderboard };
+}
+
+export async function deployMockEconomy() {
+  const chips = await ethers.deployContract("MockGameChips");
+  const leaderboard = await ethers.deployContract("MockGameLeaderboard");
+  return { chips, leaderboard };
 }
 
 export async function configure(
   roulette: StaticRouletteHarness,
   tapes: boolean[],
-  overrides: Partial<Parameters<StaticRouletteHarness["configure"]>[0]> = {},
+  overrides: Partial<StaticRouletteHarness.PositionStruct> = {},
 ) {
-  const receipt = await confirmed(
-    roulette.configure({
-      tapes,
-      items: [[], []],
-      sanity: [5, 5],
-      knownMask: [0, 0],
-      jammed: [false, false],
-      activeSide: 0,
-      amplified: false,
-      overloaded: false,
-      ...overrides,
-    }),
-  );
+  const receipt = await confirmed(roulette.configure(position(tapes, overrides)));
   return roulette.currentGameOf(receipt.from);
 }
 
+export function position(
+  tapes: boolean[],
+  overrides: Partial<StaticRouletteHarness.PositionStruct> = {},
+): StaticRouletteHarness.PositionStruct {
+  return {
+    tapes,
+    items: [[], []],
+    sanity: [5, 5],
+    knownMask: [0, 0],
+    jammed: [false, false],
+    activeSide: 0,
+    amplified: false,
+    overloaded: false,
+    ...overrides,
+  };
+}
+
 export async function resolve(roulette: StaticRouletteHarness, id: bigint) {
-  const { cleartexts, proof } = await decryptPending(await roulette.getGame(id));
+  const { cleartexts, proof } = await decryptPending(roulette, id);
   return confirmed(roulette.resolve(id, cleartexts, proof));
 }
 

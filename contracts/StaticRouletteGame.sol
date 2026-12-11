@@ -62,7 +62,7 @@ abstract contract StaticRouletteGame is StaticRouletteRules {
 
     function _pendingHandles(GameView storage state, Pending kind) private view returns (bytes32[] memory handles) {
         bool hasOutcome = kind == Pending.PLAY || kind == Pending.ENTITY;
-        bool hasDeposits = kind == Pending.START && state.pendingHostOk != bytes32(0);
+        bool hasDeposits = kind == Pending.START && state.pendingDepositsOk != bytes32(0);
         handles = new bytes32[](
             hasDeposits
                 ? 3
@@ -72,10 +72,7 @@ abstract contract StaticRouletteGame is StaticRouletteRules {
         );
         if (hasOutcome) handles[0] = state.pendingHandle;
         handles[hasOutcome ? 1 : 0] = state.pendingSeed;
-        if (hasDeposits) {
-            handles[1] = state.pendingHostOk;
-            handles[2] = state.pendingGuestOk;
-        }
+        if (hasDeposits) handles[1] = state.pendingDepositsOk;
     }
 
     function _settle(uint256 gameId, Game storage game, Pending kind, bytes calldata cleartexts) private {
@@ -99,6 +96,27 @@ abstract contract StaticRouletteGame is StaticRouletteRules {
         }
         _afterAction(gameId, game);
         if (state.roundNumber == round) _afterResolve(gameId, game);
+    }
+
+    /// @notice Read the commitment and ordered decrypt handles for a game.
+    /// @param gameId The game to read.
+    /// @return kind The pending action kind.
+    /// @return side The committed side, when an action is pending.
+    /// @return item The committed ITEM type.
+    /// @return toSpeaker The committed PLAY target.
+    /// @return handles The handles to pass to publicDecrypt.
+    function getPending(
+        uint256 gameId
+    ) external view returns (Pending kind, uint8 side, Item item, bool toSpeaker, bytes32[] memory handles) {
+        GameView storage state = _games[gameId].state;
+        kind = state.pending;
+        return (
+            kind,
+            state.activeSide,
+            state.pendingItem,
+            state.pendingToSpeaker,
+            kind == Pending.NONE ? new bytes32[](0) : _pendingHandles(state, kind)
+        );
     }
 
     /// @notice Read the public state needed to reconstruct the current duel.
@@ -169,8 +187,7 @@ abstract contract StaticRouletteGame is StaticRouletteRules {
         delete state.pendingSeed;
         delete state.pendingItem;
         delete state.pendingToSpeaker;
-        delete state.pendingHostOk;
-        delete state.pendingGuestOk;
+        delete state.pendingDepositsOk;
     }
 
     function _publish(uint256 gameId, GameView storage state, Pending kind, euint8 outcome) internal {

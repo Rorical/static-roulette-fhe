@@ -9,6 +9,8 @@ import {StaticRoulette} from "../StaticRoulette.sol";
 /// @notice Loads controlled states for the mock coprocessor tests.
 /// @dev The deploy script deploys StaticRoulette directly.
 contract StaticRouletteHarness is StaticRoulette {
+    constructor(address chipsAddress, address leaderboardAddress) StaticRoulette(chipsAddress, leaderboardAddress) {}
+
     struct Position {
         bool[] tapes;
         Item[][2] items;
@@ -23,7 +25,18 @@ contract StaticRouletteHarness is StaticRoulette {
     /// @notice Install a game position with uniquely encrypted tapes.
     /// @param position The position to install.
     function configure(Position calldata position) external {
-        Game storage game = _fixture();
+        _configure(_fixture(), position);
+    }
+
+    /// @notice Install a controlled position after exercising the real stake commitment.
+    /// @param position The position to install.
+    function configureStaked(Position calldata position) external {
+        Game storage game = _playingGame(currentGameOf[msg.sender]);
+        _clearPending(game.state);
+        _configure(game, position);
+    }
+
+    function _configure(Game storage game, Position calldata position) private {
         GameView storage state = game.state;
         state.roundNumber = 1;
         state.activeSide = position.activeSide;
@@ -78,5 +91,6 @@ contract StaticRouletteHarness is StaticRoulette {
         _setSeat(game.state, 0, msg.sender, msg.sender);
         game.state.status = Status.PLAYING;
         game.state.winner = NO_WINNER;
+        _escrows[gameId].stakes[0] = FHE.allowThis(FHE.asEuint64(0));
     }
 }
