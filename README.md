@@ -155,8 +155,14 @@ npm ci
 cp .env.example .env
 ```
 
-In `web/.env`, set `VITE_STATIC_ROULETTE_ADDRESS` to the Sepolia deployment address and `VITE_SEPOLIA_RPC_URL` to a
-browser-accessible Sepolia endpoint.
+In `web/.env`, set `VITE_SEPOLIA_RPC_URL` to a browser-accessible Sepolia endpoint. Set these variables from the same
+Sepolia deployment.
+
+- `VITE_STATIC_ROULETTE_ADDRESS` for PvE
+- `VITE_STATIC_ROULETTE_ARENA_ADDRESS` for PvP
+- `VITE_STATIC_CHIPS_ADDRESS` for the CHIP token
+- `VITE_STATIC_LEADERBOARD_ADDRESS` for the leaderboard
+- `VITE_STATIC_ACHIEVEMENTS_ADDRESS` for the achievement collection
 
 ```sh
 godot --headless --path ../game --import
@@ -179,12 +185,12 @@ Open `http://localhost:4173/static-roulette/` in Chrome.
 ## Deploy to GitHub Pages
 
 1. In the public repository, open **Settings → Pages** and select **GitHub Actions** as the source.
-2. Under **Settings → Secrets and variables → Actions**, add the repository variable `VITE_STATIC_ROULETTE_ADDRESS` with
-   the deployed Sepolia contract address. Add the repository secret `VITE_SEPOLIA_RPC_URL` with the Sepolia RPC URL.
+2. Under **Settings → Secrets and variables → Actions**, add the five contract addresses above as repository variables.
+   Add the repository secret `VITE_SEPOLIA_RPC_URL` with the Sepolia RPC URL.
 3. Push to `main` or run **Deploy web game to GitHub Pages** from the **Actions** tab. The workflow builds for the path
    reported by GitHub Pages and publishes `web/dist`. Open the deployment URL from the workflow run.
 
-Vite embeds both values in the public browser bundle, including the RPC URL stored as a GitHub Actions secret. Use a
+Vite embeds these values in the public browser bundle, including the RPC URL stored as a GitHub Actions secret. Use a
 browser RPC key restricted to your Pages domain, such as `https://<owner>.github.io`.
 
 ## License
