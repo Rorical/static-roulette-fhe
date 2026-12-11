@@ -348,3 +348,145 @@ msgstr "Sync Desk"
 # pvp
 msgid "PVP_CLAIM_TIMEOUT"
 msgstr "CLAIM WIN"
+
+# tutorial
+msgid "TUT_SPEAKER"
+msgstr "This load has %d white-noise tapes and %d contaminated tapes. Tap the loudspeaker. The entity hears the tape, then takes its turn."
+
+msgid "TUT_HEADPHONES"
+msgstr "Your turn. Put on the headphones. This one plays to you."
+
+msgid "TUT_KEEP_TURN"
+msgstr "White noise. No damage. The turn is still yours. Use the loudspeaker."
+
+msgid "TUT_COUNTS"
+msgstr "New load: %d white-noise tapes, %d contaminated. The order is hidden. Tap the queue tray."
+
+msgid "TUT_METER"
+msgstr "The entity just checked a tape. Both sanity meters are public. Tap yours. A normal hit costs one mark. At zero, you lose."
+
+msgid "TUT_SPENT"
+msgstr "Tap the spent tray. Compare this round’s starting counts with the labels here, and account for any tapes that changed type."
+
+msgid "TUT_OVERLOAD_MARK"
+msgstr "Tap your meter. Either side dropping to two marks or less triggers overload."
+
+msgid "TUT_EARPLUGS"
+msgstr "Use the earplugs. They'll put one mark back while the room is stable."
+
+msgid "TUT_SCOPE"
+msgstr "Use the oscilloscope to check the loaded tape. The entity can see you check it. The reading is yours alone."
+
+msgid "TUT_LOG"
+msgstr "The loaded tape is contaminated. Open the listening log to identify two tapes farther down the queue."
+
+msgid "TUT_DEGAUSS"
+msgstr "Both upcoming tapes are white noise. Use the degausser to eject this tape and draw an item."
+
+msgid "TUT_OVERWRITE"
+msgstr "Use the overwrite head. Both sides will know the loaded tape is contaminated."
+
+msgid "TUT_JAMMER"
+msgstr "Use the jammer. The entity can still play tapes. Its items stay disabled until it passes the turn."
+
+msgid "TUT_JAMMED_PLAY"
+msgstr "Its tray is jammed. Play the overwritten tape through the loudspeaker."
+
+msgid "TUT_GRAPPLE"
+msgstr "Use the grappling hook to destroy a random item on the entity’s tray. Hooks are immune."
+
+msgid "TUT_AMP"
+msgstr "Turn the amp dial. A naturally contaminated tape deals two damage through the loudspeaker. If the entity survives that hit, you lose one mark."
+
+msgid "TUT_AMP_PLAY"
+msgstr "The amp light is on. Play through the loudspeaker."
+
+msgid "TUT_OVERLOAD"
+msgstr "Tap the beacon. Once overload starts, it lasts for the rest of the duel. Earplugs stop working."
+
+msgid "TUT_SAFE_PLAY"
+msgstr "One white-noise tape left. Use the headphones and keep the turn."
+
+msgid "TUT_OVERLOAD_COUNTS"
+msgstr "Overload stock. %d white noise, %d contaminated. At least half will be contaminated. Tap the queue tray."
+
+msgid "TUT_FINISH"
+msgstr "The entity has one mark of sanity left. Tap the loudspeaker."
+
+msgid "TUT_DONE"
+msgstr "Drill complete."
+
+msgid "TUT_SKIP"
+msgstr "Save & leave"
+
+msgid "TUT_RETURN"
+msgstr "Back to lobby"
+
+msgid "TUT_MANUAL_TITLE"
+msgstr "Field manual"
+
+msgid "TUT_MANUAL_STAMP"
+msgstr "MANUAL"
+
+msgid "TUT_MANUAL_PREV"
+msgstr "Previous"
+
+msgid "TUT_MANUAL_CLOSE"
+msgstr "Close"
+
+msgid "TUT_MANUAL_NEXT"
+msgstr "Next"
+
+msgid "TUT_MANUAL_TAPES"
+msgstr "Tape deck & trays"
+
+msgid "TUT_MANUAL_METERS"
+msgstr "Sanity meters"
+
+msgid "TUT_MANUAL_OVERLOAD"
+msgstr "Overload"
+
+msgid "TUT_MANUAL_SEALED"
+msgstr "Public and private information"
+
+msgid "TUT_REF_TAPES"
+msgstr "Both sides see the counts for each new load. The order is hidden. The spent tray shows the final types of tapes played or ejected this round.\n\nThe loudspeaker plays to your opponent and passes the turn. Headphones play to you. White noise lets you go again. Contamination costs you one mark and passes the turn."
+
+msgid "TUT_REF_METERS"
+msgstr "Five marks to start. A contaminated tape normally costs its listener one mark. Zero ends the duel. The small lamp marks whose turn it is. Both meters are public."
+
+msgid "TUT_REF_OVERLOAD"
+msgstr "Either side dropping to two marks or less triggers overload for the rest of the duel. The beacon lights up and earplugs stop working. At least half of each new load is contaminated, rounded up. There’s always at least one white-noise tape."
+
+msgid "TUT_REF_SEALED"
+msgstr "The tape order is hidden.\nIn online play, both sides can see who checked which tapes. The readings themselves are private.\nOnce a tape is played or ejected, its type is public. An overwrite also makes the tape’s new type public."
+
+msgid "TUT_REF_SCOPE"
+msgstr "The scope lets you read the loaded tape’s type. Both sides can see you check it. If your opponent already checked that tape with the listening log, they can still read its type."
+
+msgid "TUT_REF_LOG"
+msgstr "Randomly checks up to two tapes farther down the queue whose types you don’t know. The readings are private. In online play, the positions checked are public. If there’s nothing to check, draw an item if you have room."
+
+msgid "TUT_REF_DEGAUSS"
+msgstr "Ejects the loaded tape and draws one item if your tray has room. Both sides see the ejected tape’s type. Ejecting the last tape starts a new round."
+
+msgid "TUT_REF_OVERWRITE"
+msgstr "Contaminates the loaded tape. Both sides see the new label. In the tutorial and online matches, the first person to overwrite a tape gets a private reading showing whether its type changed. A regular offline duel shows only the contaminated label."
+
+msgid "TUT_REF_JAMMER"
+msgstr "Disables the opponent’s items until they pass the turn. They can still play tapes. A white-noise tape in the headphones keeps the turn and the jam. Both sides can see the jam."
+
+msgid "TUT_REF_HOOK"
+msgstr "Destroys a random item on the opponent’s tray. Hooks are immune. You need at least one eligible target. Both sides see which item was destroyed."
+
+msgid "TUT_REF_AMP"
+msgstr "This turn, a tape that was already contaminated deals two damage through the loudspeaker, even after an overwrite. If the target survives that hit, you lose one mark. The amp stays on until you pass the turn. Both sides see its light."
+
+msgid "TUT_REF_EARPLUGS"
+msgstr "Restore one mark. You can use them before overload, while below five marks. Both sides see your meter rise."
+
+msgid "TUT_EXIT"
+msgstr "Exit drill"
+
+msgid "TUT_DRILL_NOTE"
+msgstr "Drill instructions"
