@@ -8,8 +8,8 @@ var _load_generation := -1
 var _claim_generation := -1
 var _load_queued := false
 var _wallet_address: Variant
-var _result: Array = []
-var _unlock_game: Array = []
+var _result := ""
+var _unlock_games: Dictionary[String, bool] = {}
 var _cue := false
 var _key: Button
 
@@ -34,8 +34,8 @@ func apply_packet(message: Dictionary) -> void:
 		"wallet":
 			if _wallet_address != message.address:
 				_wallet_address = message.address
-				_result.clear()
-				_unlock_game.clear()
+				_result = ""
+				_unlock_games.clear()
 				_set_cue(false)
 				reset_wallet()
 		"achievements":
@@ -45,8 +45,11 @@ func apply_packet(message: Dictionary) -> void:
 				receive_bridge_message(message, _claim_generation)
 		"achievementUnlockable":
 			receive_bridge_message(message, wallet_generation())
-			_unlock_game = [message.mode, message.gameId]
-			if _unlock_game == _result:
+			if not _can_claim(int(message.id)):
+				return
+			var game := _game_key(message.mode, message.gameId)
+			_unlock_games[game] = true
+			if game == _result:
 				_set_cue(true)
 		"idle", "error":
 			match message.command:
@@ -61,8 +64,12 @@ func apply_packet(message: Dictionary) -> void:
 
 
 func present_result(mode: String, game_id: String) -> void:
-	_result = [mode, game_id]
-	_set_cue(_result == _unlock_game)
+	_result = _game_key(mode, game_id)
+	_set_cue(_unlock_games.has(_result))
+
+
+static func _game_key(mode: String, game_id: String) -> String:
+	return "%s:%s" % [mode, game_id]
 
 
 func _load_collection() -> void:
@@ -94,7 +101,7 @@ func _drain_load() -> void:
 
 func _acknowledge(open: bool) -> void:
 	if open:
-		_unlock_game.clear()
+		_unlock_games.clear()
 		_set_cue(false)
 	_key.visible = not open
 
