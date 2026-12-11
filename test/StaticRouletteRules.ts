@@ -1,17 +1,8 @@
 import { expect } from "chai";
-import { ethers, fhevm } from "hardhat";
+import { deployments, ethers, fhevm } from "hardhat";
 
 import { approveGame, confirmed, decryptPending, Item, Pending, playFullGame, startPve } from "./duel-client";
-import {
-  configure,
-  deployHarness,
-  deployMockEconomy,
-  expandSeed,
-  expectDenied,
-  play,
-  resolve,
-  setFixtureRolls,
-} from "./duel-fixture";
+import { configure, deployHarness, expandSeed, expectDenied, play, resolve, setFixtureRolls } from "./duel-fixture";
 
 describe("StaticRoulette rules", function () {
   before(function () {
@@ -350,12 +341,14 @@ describe("StaticRoulette rules", function () {
 
   it("plays the deployed interface to a winner using the client loop", async function () {
     const [player, session] = await ethers.getSigners();
-    const { chips, leaderboard } = await deployMockEconomy();
-    const roulette = await ethers.deployContract("StaticRoulette", [
-      await chips.getAddress(),
-      await leaderboard.getAddress(),
-    ]);
-    await roulette.waitForDeployment();
+    await deployments.fixture(["Games"], { keepExistingDeployments: true });
+    const pve = await deployments.get("StaticRoulette");
+    const roulette = await ethers.getContractAt("StaticRoulette", pve.address);
+    const chips = await ethers.getContractAt("StaticChips", await roulette.chips());
+    const leaderboard = await ethers.getContractAt("StaticLeaderboard", await roulette.leaderboard());
+    expect(await chips.houseRecipient()).to.equal(pve.address);
+    expect(await leaderboard.pveWriter()).to.equal(pve.address);
+    expect(await leaderboard.pvpWriter()).to.equal((await deployments.get("StaticRouletteArena")).address);
     const actions: string[] = [];
     await playFullGame(roulette, player, ({ action }) => actions.push(action), undefined, session);
     expect(actions).to.include("resolve");

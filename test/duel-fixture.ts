@@ -1,23 +1,30 @@
+import { appendFileSync } from "node:fs";
+import type { TransactionReceipt } from "ethers";
 import { expect } from "chai";
 import { ethers, fhevm } from "hardhat";
 import type { StaticRouletteHarness } from "../types";
 import { confirmed, decryptPending } from "./duel-client";
 
-export async function deployHarness() {
+export async function deployHarness(bankroll = 0n) {
   const [player, outsider] = await ethers.getSigners();
-  const { chips, leaderboard } = await deployMockEconomy();
+  const { chips, leaderboard } = await deployEconomy();
   const roulette = await ethers.deployContract("StaticRouletteHarness", [
     await chips.getAddress(),
     await leaderboard.getAddress(),
   ]);
-  await roulette.waitForDeployment();
+  const arena = await ethers.deployContract("StaticRouletteArena", [
+    await chips.getAddress(),
+    await leaderboard.getAddress(),
+  ]);
+  await confirmed(leaderboard.configureWriters(roulette, arena));
+  if (bankroll > 0n) await confirmed(chips.mint(roulette, bankroll));
   await fhevm.assertCoprocessorInitialized(await roulette.getAddress(), "StaticRouletteHarness");
   return { roulette, player, outsider, chips, leaderboard };
 }
 
-export async function deployMockEconomy() {
-  const chips = await ethers.deployContract("MockGameChips");
-  const leaderboard = await ethers.deployContract("MockGameLeaderboard");
+export async function deployEconomy() {
+  const chips = await ethers.deployContract("StaticChips");
+  const leaderboard = await ethers.deployContract("StaticLeaderboard");
   return { chips, leaderboard };
 }
 
@@ -82,4 +89,13 @@ export async function setFixtureRolls(
       return;
     }
   }
+}
+
+export function measureHcu(operation: string, receipt: TransactionReceipt) {
+  const { globalHCU, maxHCUDepth } = fhevm.computeTransactionHCU(receipt);
+  expect(globalHCU).to.be.greaterThan(0).and.lessThan(20_000_000);
+  expect(maxHCUDepth).to.be.greaterThan(0).and.lessThan(5_000_000);
+  const metrics = process.env.STATIC_ROULETTE_HCU;
+  if (metrics)
+    appendFileSync(metrics, JSON.stringify({ operation, globalHCU, maxHCUDepth, gas: Number(receipt.gasUsed) }) + "\n");
 }

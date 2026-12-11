@@ -8,22 +8,9 @@ const deployGames: DeployFunction = async ({ deployments, ethers, getNamedAccoun
   const pve = await deployments.deploy("StaticRoulette", { from: deployer, args, log: true });
   const arena = await deployments.deploy("StaticRouletteArena", { from: deployer, args, log: true });
 
-  const house = (await deployments.read("StaticChips", "houseRecipient")) as string;
-  if (house === ethers.ZeroAddress) {
-    await deployments.execute(
-      "StaticChips",
-      { from: deployer, log: true },
-      "mint",
-      pve.address,
-      10_000_000n * 10n ** 6n,
-    );
-  } else if (ethers.getAddress(house) !== ethers.getAddress(pve.address)) {
-    throw new Error("CHIP house recipient differs from the PvE deployment");
-  }
-
-  const pveWriter = (await deployments.read("StaticLeaderboard", "pveWriter")) as string;
-  const pvpWriter = (await deployments.read("StaticLeaderboard", "pvpWriter")) as string;
-  if (pveWriter === ethers.ZeroAddress && pvpWriter === ethers.ZeroAddress) {
+  const pveWriterBefore = (await deployments.read("StaticLeaderboard", "pveWriter")) as string;
+  const pvpWriterBefore = (await deployments.read("StaticLeaderboard", "pvpWriter")) as string;
+  if (pveWriterBefore === ethers.ZeroAddress && pvpWriterBefore === ethers.ZeroAddress) {
     await deployments.execute(
       "StaticLeaderboard",
       { from: deployer, log: true },
@@ -31,11 +18,22 @@ const deployGames: DeployFunction = async ({ deployments, ethers, getNamedAccoun
       pve.address,
       arena.address,
     );
-  } else if (
+  }
+  const pveWriter = (await deployments.read("StaticLeaderboard", "pveWriter")) as string;
+  const pvpWriter = (await deployments.read("StaticLeaderboard", "pvpWriter")) as string;
+  if (
     ethers.getAddress(pveWriter) !== ethers.getAddress(pve.address) ||
     ethers.getAddress(pvpWriter) !== ethers.getAddress(arena.address)
   ) {
     throw new Error("Leaderboard writers differ from the game deployments");
+  }
+  const house = (await deployments.read("StaticChips", "houseRecipient")) as string;
+  if (house === ethers.ZeroAddress) {
+    await deployments.execute("StaticChips", { from: deployer, log: true }, "mint", pveWriter, 10_000_000n * 10n ** 6n);
+  }
+  const fundedHouse = (await deployments.read("StaticChips", "houseRecipient")) as string;
+  if (ethers.getAddress(fundedHouse) !== ethers.getAddress(pve.address)) {
+    throw new Error("CHIP house recipient differs from the PvE deployment");
   }
 };
 

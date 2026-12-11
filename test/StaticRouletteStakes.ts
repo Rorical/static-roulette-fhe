@@ -3,7 +3,7 @@ import { expect } from "chai";
 import { ethers, fhevm } from "hardhat";
 
 import { approveGame, confirmed, decryptPending, Item, Pending, startPve } from "./duel-client";
-import { deployHarness, expectDenied, position } from "./duel-fixture";
+import { deployHarness, expectDenied, measureHcu, position } from "./duel-fixture";
 
 const CHIP = 1_000_000n;
 
@@ -13,15 +13,17 @@ describe("StaticRoulette stakes", function () {
   });
 
   it("clamps and escrows an encrypted stake, then pays twice the actual stake to the main wallet", async function () {
-    const { roulette, player, outsider: session, chips, leaderboard } = await deployHarness();
+    const { roulette, player, outsider: session, chips, leaderboard } = await deployHarness(2_000n * CHIP);
     const [, , keeper] = await ethers.getSigners();
     const gameAddress = await roulette.getAddress();
     const tokenAddress = await chips.getAddress();
-    await confirmed(chips.mint(gameAddress, 2_000n * CHIP));
-    await confirmed(chips.mint(player.address, 1_500n * CHIP));
+    await confirmed(chips.faucet());
     await approveGame(tokenAddress, gameAddress, player);
 
-    await confirmed(startPve(roulette, player, session.address, 1_500n * CHIP));
+    measureHcu(
+      "PvE Start, funded maximum stake",
+      await confirmed(startPve(roulette, player, session.address, 1_500n * CHIP)),
+    );
     const id = await roulette.currentGameOf(player.address);
     const { stakes } = await roulette.stakeHandles(id);
     const readStake = () => fhevm.userDecryptEuint(FhevmType.euint64, stakes[0], gameAddress, player);
@@ -40,7 +42,10 @@ describe("StaticRoulette stakes", function () {
 
     // Operator approval is only used to debit. Revocation cannot prevent settlement.
     await confirmed(chips.setOperator(gameAddress, 0));
-    await confirmed(roulette.connect(keeper).resolve(id, play.cleartexts, play.proof));
+    measureHcu(
+      "PvE resolve winning play and payout",
+      await confirmed(roulette.connect(keeper).resolve(id, play.cleartexts, play.proof)),
+    );
     const { payout } = await roulette.stakeHandles(id);
     expect(await fhevm.userDecryptEuint(FhevmType.euint64, payout, gameAddress, player)).to.equal(2_000n * CHIP);
     await expectDenied(fhevm.userDecryptEuint(FhevmType.euint64, payout, gameAddress, session));
@@ -52,9 +57,9 @@ describe("StaticRoulette stakes", function () {
         tokenAddress,
         player,
       ),
-    ).to.equal(2_500n * CHIP);
-    expect(await leaderboard.wins(player.address)).to.equal(1n);
-    expect(await leaderboard.losses(player.address)).to.equal(0n);
+    ).to.equal(2_000n * CHIP);
+    expect((await leaderboard.stats(player.address)).wins).to.equal(1n);
+    expect((await leaderboard.stats(player.address)).losses).to.equal(0n);
     await expect(roulette.resolve(id, play.cleartexts, play.proof)).to.be.revertedWithCustomError(
       roulette,
       "GameNotPlaying",
@@ -62,12 +67,11 @@ describe("StaticRoulette stakes", function () {
   });
 
   it("reserves house capital across owners, releases on abandon and handles insufficient funds as free play", async function () {
-    const { roulette, player, outsider, chips, leaderboard } = await deployHarness();
+    const { roulette, player, outsider, chips, leaderboard } = await deployHarness(1_000n * CHIP);
     const address = await roulette.getAddress();
     const token = await chips.getAddress();
-    await confirmed(chips.mint(address, 1_000n * CHIP));
     for (const owner of [player, outsider]) {
-      await confirmed(chips.mint(owner.address, 1_000n * CHIP));
+      await confirmed(chips.connect(owner).faucet());
       await approveGame(token, address, owner);
     }
 
@@ -81,15 +85,15 @@ describe("StaticRoulette stakes", function () {
 
     // The first deposit stays in the bankroll. Replacing with a new stake from the
     // empty player wallet still pulls zero, even though the reserve has been released.
-    await expect(startPve(roulette, player, player.address, 1_000n * CHIP))
-      .to.emit(roulette, "GameAbandoned")
-      .withArgs(first);
+    const abandon = startPve(roulette, player, player.address, 1_000n * CHIP);
+    await expect(abandon).to.emit(roulette, "GameAbandoned").withArgs(first);
+    measureHcu("PvE Start, abandon previous game and escrow again", await confirmed(abandon));
     const replacement = await roulette.currentGameOf(player.address);
     const { stakes: replacementStakes } = await roulette.stakeHandles(replacement);
     expect(await fhevm.userDecryptEuint(FhevmType.euint64, replacementStakes[0], address, player)).to.equal(0n);
     expect((await roulette.getGame(first)).winner).to.equal(2n);
     expect((await roulette.getPending(first)).kind).to.equal(Pending.None);
-    expect(await leaderboard.losses(player.address)).to.equal(1n);
+    expect((await leaderboard.stats(player.address)).losses).to.equal(1n);
     await expect(roulette.resolve(first, firstReveal.cleartexts, firstReveal.proof)).to.be.revertedWithCustomError(
       roulette,
       "GameNotPlaying",
@@ -104,7 +108,7 @@ describe("StaticRoulette stakes", function () {
     const pending = await decryptPending(roulette, next);
     await confirmed(roulette.resolve(next, pending.cleartexts, pending.proof));
     expect((await roulette.stakeHandles(next)).payout).to.equal(ethers.ZeroHash);
-    expect(await leaderboard.losses(outsider.address)).to.equal(2n);
+    expect((await leaderboard.stats(outsider.address)).losses).to.equal(2n);
     expect(await fhevm.debugger.decryptEuint(FhevmType.euint64, await chips.confidentialBalanceOf(address))).to.equal(
       3_000n * CHIP,
     );

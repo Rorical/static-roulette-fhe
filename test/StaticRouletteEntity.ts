@@ -1,10 +1,8 @@
-import { appendFileSync, writeFileSync } from "node:fs";
 import { expect } from "chai";
-import type { TransactionReceipt } from "ethers";
 import { fhevm } from "hardhat";
 
 import { confirmed, decryptPending, Item, Pending } from "./duel-client";
-import { configure, deployHarness, expectDenied, play, resolve, setFixtureRolls } from "./duel-fixture";
+import { configure, deployHarness, expectDenied, measureHcu, play, resolve, setFixtureRolls } from "./duel-fixture";
 
 describe("StaticRoulette entity", function () {
   before(function () {
@@ -202,16 +200,7 @@ describe("StaticRoulette entity", function () {
 
   it("verifies exact deal counts and measures worst-case transaction HCU with margin", async function () {
     const { roulette, player } = await deployHarness();
-    const metrics = process.env.STATIC_ROULETTE_HCU;
-    if (metrics) writeFileSync(metrics, "");
-    function measure(operation: string, receipt: TransactionReceipt) {
-      const { globalHCU, maxHCUDepth } = fhevm.computeTransactionHCU(receipt);
-      expect(globalHCU).to.be.greaterThan(0).and.lessThan(10_000_000);
-      expect(maxHCUDepth).to.be.greaterThan(0).and.lessThan(2_500_000);
-      if (metrics) appendFileSync(metrics, JSON.stringify({ operation, globalHCU, maxHCUDepth }) + "\n");
-    }
-
-    measure("round start with eight tapes", await confirmed(roulette.dealEight()));
+    measureHcu("round start with eight tapes", await confirmed(roulette.dealEight()));
     const dealt = await roulette.currentGameOf(player.address);
     const game = await roulette.getGame(dealt);
     const tapes = (await roulette.tapeHandles(dealt)).contaminated;
@@ -228,16 +217,16 @@ describe("StaticRoulette entity", function () {
       items: [[], items],
       sanity: [4, 5],
     });
-    measure("entity decision with eight unknown tapes", await confirmed(roulette.advanceEntity(decision)));
+    measureHcu("entity decision with eight unknown tapes", await confirmed(roulette.advanceEntity(decision)));
 
     const settlement = await configure(roulette, eight, { items: [[], items], sanity: [4, 5] });
-    measure("resolve and publish entity decision with seven unknown tapes", await play(roulette, settlement, true));
+    measureHcu("resolve and publish entity decision with seven unknown tapes", await play(roulette, settlement, true));
     expect((await roulette.getGame(settlement)).pending).to.equal(Pending.Entity);
 
     const last = await configure(roulette, [true]);
     await setFixtureRolls(roulette, last, [6], ([countOffset]) => countOffset === 5);
     await confirmed(roulette.play(last, true));
-    measure("resolve last tape and redeal eight tapes", await resolve(roulette, last));
+    measureHcu("resolve last tape and redeal eight tapes", await resolve(roulette, last));
     const redealt = await roulette.getGame(last);
     expect(redealt.tapeCount).to.equal(8n);
     expect(redealt.pending).to.equal(0n);
