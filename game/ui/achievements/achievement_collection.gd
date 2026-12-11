@@ -17,12 +17,17 @@ var _claim_command: Callable
 var _token_page := ""
 var _items: Dictionary[int, Dictionary] = {}
 var _announced: Dictionary[int, bool] = {}
+var _unlock_hints: Dictionary[int, Dictionary] = {}
 var _selected := 1
+var _wallet_generation := 0
 var _claim_pending := 0
 var _failed_claim := 0
 var _open := false
+var _has_snapshot := false
 var _loading := false
-var _reload := false
+var _load_failed := false
+var _verify_claim := false
+var _reload_after_claim := false
 
 
 func _ready() -> void:
@@ -81,6 +86,7 @@ func close_collection() -> void:
 	if not _open:
 		return
 	_open = false
+	_rack.set_compact(false)
 	if is_instance_valid(_room_camera) and _camera.current:
 		_room_camera.make_current()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -97,39 +103,63 @@ func inspect(id: int) -> void:
 
 func reload_collection() -> void:
 	if _loading:
-		_reload = true
+		return
+	if _claim_pending != 0:
+		_reload_after_claim = true
 		return
 	_loading = true
+	_load_failed = false
+	# A read sent after an unlock can recheck eligibility, which can change before minting.
+	_unlock_hints.clear()
+	_refresh()
 	_load_command.call()
 
 
 ## Clears the previous wallet's collection. Call on owner or chain changes.
 func reset_wallet() -> void:
+	_wallet_generation += 1
 	_items.clear()
 	_announced.clear()
+	_rack.clear_unlock()
 	_claim_pending = 0
 	_failed_claim = 0
+	_has_snapshot = false
+	_loading = false
+	_load_failed = false
+	_verify_claim = false
+	_reload_after_claim = false
 	_selected = 1
-	_refresh()
 	reload_collection()
 
 
+## Capture this when associating a bridge packet with its wallet session.
+func wallet_generation() -> int:
+	return _wallet_generation
+
+
 ## Forward decoded packets from the existing bridge poller.
-func receive_bridge_message(message: Dictionary) -> void:
+func receive_bridge_message(message: Dictionary, generation := -1) -> void:
+	if generation != -1 and generation != _wallet_generation:
+		return
 	match message.get("type"):
 		"achievements":
 			_apply_snapshot(message.items)
-			_finish_load()
+			_has_snapshot = true
+			if _loading:
+				_loading = false
+				_verify_claim = false
+			_refresh()
 		"achievementUnlockable":
 			_show_unlock(message)
 		"idle", "error":
 			match message.get("command"):
 				"claimAchievement":
-					_failed_claim = _claim_pending if message.type == "error" else 0
-					_claim_pending = 0
-					_refresh()
+					_finish_claim(message.type == "error")
 				"loadAchievements":
-					_finish_load()
+					if _loading and message.type == "error":
+						_loading = false
+						_load_failed = true
+						_refresh()
 
 
 func _notification(what: int) -> void:
@@ -154,22 +184,39 @@ func _shortcut_input(event: InputEvent) -> void:
 
 
 func _position_camera() -> void:
-	var window_width := float(get_window().size.x)
-	var target_width := minf(window_width - 28.0, 692.0)
-	target_width = minf(target_width, get_window().size.y * 1.02)
-	var distance := RACK_SCRIPT.WIDTH * window_width / (2.0 * tan(deg_to_rad(_camera.fov / 2.0)) * target_width)
-	_camera.position = Vector3(0.0, -0.083, 0.068 + distance)
+	var frame := Vector2(get_window().size)
+	_rack.set_compact(frame.aspect() < 0.82)
+	var cabinet := _rack.face_bounds("Cabinet")
+	var height := cabinet.size.y + 0.14
+	var target_width := minf(frame.x - 28.0, 670.0)
+	target_width = minf(target_width, (frame.y - 28.0) * cabinet.size.x / height)
+	var distance := cabinet.size.x * frame.x / (2.0 * tan(deg_to_rad(_camera.fov / 2.0)) * target_width)
+	_camera.position = Vector3(0.0, 0.032, 0.080 + distance)
 
 
 func _apply_snapshot(items: Array) -> void:
-	_items.clear()
+	# Minted tapes are soulbound within a wallet session. A delayed read cannot unmint one.
+	var snapshot: Dictionary[int, Dictionary] = {}
+	for id: int in _items:
+		if _items[id].get("owned", false):
+			snapshot[id] = _items[id]
 	for item: Dictionary in items:
 		var id := int(item.id)
-		if CATALOG.ENTRIES.has(id) and CATALOG.ENTRIES[id].key == item.key:
-			_items[id] = item
-			if item.owned:
-				_announced.erase(id)
-	_refresh()
+		if not CATALOG.ENTRIES.has(id) or CATALOG.ENTRIES[id].key != item.key:
+			continue
+		if item.owned:
+			snapshot[id] = item
+			_unlock_hints.erase(id)
+		elif not snapshot.has(id):
+			snapshot[id] = item
+	for id: int in _unlock_hints:
+		var item: Dictionary = snapshot.get(id, {})
+		if not item.get("owned", false) and not item.get("claimable", false):
+			snapshot[id] = _with_unlock(item, _unlock_hints[id])
+	for id: int in _announced.keys():
+		if not snapshot.get(id, {}).get("claimable", false):
+			_announced.erase(id)
+	_items = snapshot
 
 
 func _show_unlock(message: Dictionary) -> void:
@@ -179,26 +226,38 @@ func _show_unlock(message: Dictionary) -> void:
 	var item: Dictionary = _items.get(id, {})
 	if item.get("owned", false):
 		return
-	var changed := not _announced.has(id)
-	if changed:
+	if not _announced.has(id):
 		_announced[id] = true
 		_rack.signal_unlock(id)
 		if not _open:
 			_selected = id
-	var updated := item.duplicate()
-	updated.claimable = true
-	if CATALOG.ENTRIES[id].game:
-		updated.gameId = message.gameId
-		updated.mode = message.mode
-	_items[id] = updated
+	_unlock_hints[id] = message
+	_items[id] = _with_unlock(item, message)
 	_refresh()
 
 
-func _finish_load() -> void:
-	_loading = false
-	if _reload:
-		_reload = false
+func _with_unlock(item: Dictionary, message: Dictionary) -> Dictionary:
+	var updated := item.duplicate()
+	updated.claimable = true
+	if CATALOG.ENTRIES[int(message.id)].game:
+		updated.gameId = message.gameId
+		updated.mode = message.mode
+	return updated
+
+
+func _finish_claim(failed: bool) -> void:
+	if _claim_pending == 0:
+		return
+	if failed and not _items.get(_claim_pending, {}).get("owned", false):
+		_failed_claim = _claim_pending
+		_verify_claim = true
+	_claim_pending = 0
+	var reload_requested := _reload_after_claim
+	_reload_after_claim = false
+	if reload_requested and not _verify_claim:
 		reload_collection()
+	else:
+		_refresh()
 
 
 func _refresh() -> void:
@@ -210,15 +269,24 @@ func _refresh() -> void:
 		_rack.set_tape(id, owned, _can_claim(id))
 	_rack.set_inspection(_open, _selected)
 	var action := ""
-	var link := _token_url()
-	if not link.is_empty():
+	var status := ""
+	if _loading:
+		status = "ACHIEVEMENTS_LOADING"
+	elif _load_failed:
+		status = "ACHIEVEMENTS_LOAD_FAILED"
+	elif _verify_claim:
+		status = "ACHIEVEMENTS_VERIFY_CLAIM"
+	if _load_failed or _verify_claim:
+		action = "ACHIEVEMENTS_REFRESH"
+	elif not _token_url().is_empty():
 		action = "ACHIEVEMENTS_EXPLORER"
 	elif _claim_pending == _selected:
 		action = "ACHIEVEMENTS_CLAIMING"
 	elif _can_claim(_selected):
 		action = "ACHIEVEMENTS_RETRY" if _failed_claim == _selected else "ACHIEVEMENTS_CLAIM"
 	_controls.update_display(
-		_open, _selected, _items, owned_count, action, _claim_pending != 0 and link.is_empty()
+		_open, _selected, _items, owned_count if _has_snapshot else -1, status, action,
+		_loading or (_claim_pending != 0 and action != "ACHIEVEMENTS_EXPLORER")
 	)
 
 
@@ -249,6 +317,11 @@ func _positive_decimal(value: String) -> bool:
 
 
 func _activate() -> void:
+	if _loading:
+		return
+	if _load_failed or _verify_claim:
+		reload_collection()
+		return
 	var link := _token_url()
 	if not link.is_empty():
 		OS.shell_open(link)

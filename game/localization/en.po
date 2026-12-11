@@ -140,6 +140,18 @@ msgstr "Claiming…"
 msgid "ACHIEVEMENTS_RETRY"
 msgstr "Retry claim"
 
+msgid "ACHIEVEMENTS_LOADING"
+msgstr "Loading the collection…"
+
+msgid "ACHIEVEMENTS_LOAD_FAILED"
+msgstr "Couldn’t load the collection."
+
+msgid "ACHIEVEMENTS_VERIFY_CLAIM"
+msgstr "Refresh ownership before retrying."
+
+msgid "ACHIEVEMENTS_REFRESH"
+msgstr "Refresh"
+
 msgid "ACHIEVEMENTS_EXPLORER"
 msgstr "Etherscan ↗"
 
@@ -159,7 +171,7 @@ msgid "ACHIEVEMENT_FIRST_LISTEN_TITLE"
 msgstr "First Listen"
 
 msgid "ACHIEVEMENT_FIRST_LISTEN_CONDITION"
-msgstr "Finish any game."
+msgstr "Finish a match. In PvP, only one player can use that match to claim First Listen."
 
 msgid "ACHIEVEMENT_BANISHED_TITLE"
 msgstr "Banished"
@@ -201,7 +213,7 @@ msgid "ACHIEVEMENT_OPEN_LINE_TITLE"
 msgstr "Open Line"
 
 msgid "ACHIEVEMENT_OPEN_LINE_CONDITION"
-msgstr "Win your first PvP game."
+msgstr "Earn a PvP win."
 
 msgid "ACHIEVEMENT_HIGH_WIRE_TITLE"
 msgstr "High Wire"
@@ -213,10 +225,10 @@ msgid "ACHIEVEMENT_SIGNAL_STRENGTH_TITLE"
 msgstr "Signal Strength"
 
 msgid "ACHIEVEMENT_SIGNAL_STRENGTH_CONDITION"
-msgstr "Reach a PvP rating of 1,300."
+msgstr "Have a current PvP rating of at least 1,300."
 
 msgid "ACHIEVEMENT_REGULAR_TITLE"
 msgstr "Regular"
 
 msgid "ACHIEVEMENT_REGULAR_CONDITION"
-msgstr "Play 10 games."
+msgstr "Finish 10 games."

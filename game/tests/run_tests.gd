@@ -22,6 +22,10 @@ class ErrorCounter:
 
 
 func _init() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
 	var error_counter := ErrorCounter.new()
 	OS.add_logger(error_counter)
 

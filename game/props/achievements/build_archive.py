@@ -10,40 +10,57 @@ import palette  # noqa: E402
 from shapes import box, cylinder, empty, export, material, new_scene  # noqa: E402
 
 
-def build_rack():
+def build_rack(columns):
     walnut = palette.walnut()
     iron = palette.iron()
     felt = palette.felt()
-    black = palette.black_slot()
     brass = material("ArchiveBrass", (0.31, 0.20, 0.075), roughness=0.52, metallic=0.3)
+    compact = columns == 3
+    width, height = (0.86, 1.34) if compact else (1.10, 1.06)
+    rows = 12 // columns
+    top = height / 2
+    header_y = top - 0.102
+    first_bay_y = top - 0.280
+    row_pitch = 0.166 if compact else 0.146
+    slot_height = 0.146 if compact else 0.124
+    last_bay_y = first_bay_y - (rows - 1) * row_pitch
+    reader_top, reader_bottom = last_bay_y - 0.093, -top + 0.032
+    reader_y = (reader_top + reader_bottom) / 2
+    reader_height = reader_top - reader_bottom
+    face_width = width - 0.086
 
     for side in (-1, 1):
-        box(f"WallCleat{side}", (0.068, 0.76, 0.242), iron, (side * 0.37, -0.060, -0.184),
-            bevel=0.004)
-    box("Cabinet", (1.10, 0.92, 0.097), walnut, (0, -0.06, -0.024), bevel=0.009)
-    box("Faceplate", (1.058, 0.878, 0.020), iron, (0, -0.06, 0.026), bevel=0.006)
-    box("Header", (1.014, 0.102, 0.014), brass, (0, 0.311, 0.040), bevel=0.004)
-    box("SignalHousing", (0.106, 0.062, 0.065), iron, (-0.38, 0.420, 0.019), bevel=0.004)
-    box("SignalLens", (0.071, 0.028, 0.008), palette.signal_red(), (-0.38, 0.420, 0.054), bevel=0.003)
-    box("CounterGlass", (0.151, 0.063, 0.005), black, (0.306, 0.311, 0.049), bevel=0.002)
-    box("ReaderBezel", (1.014, 0.308, 0.025), brass, (0, -0.330, 0.043), bevel=0.006)
-    box("ReaderGlass", (0.980, 0.277, 0.009), felt, (0, -0.330, 0.057), bevel=0.006)
-    box("BayLiner", (1.014, 0.422, 0.012), black, (0, 0.043, 0.040), bevel=0.003)
-
-    for side in (-1, 1):
-        for height in (-0.493, 0.373):
-            cylinder(f"Mount{side}{height}", 0.008, 0.006, brass, (side * 0.523, height, 0.042),
+        box(f"WallCleat{side}", (0.068, height - 0.16, 0.242), iron,
+            (side * width * 0.34, 0, -0.184), bevel=0.004)
+        for y in (-top + 0.028, top - 0.028):
+            cylinder(f"Mount{side}{y}", 0.008, 0.006, brass, (side * (width / 2 - 0.027), y, 0.043),
                      axis="z", sides=8)
-            box(f"ScrewSlot{side}{height}", (0.008, 0.0016, 0.002), black,
-                (side * 0.523, height, 0.046), rotation=(0, 0, 25))
+            box(f"ScrewSlot{side}{y}", (0.008, 0.0016, 0.002), palette.black_slot(),
+                (side * (width / 2 - 0.027), y, 0.047), rotation=(0, 0, 25))
 
-    for row in range(3):
-        y = 0.184 - row * 0.140
-        box(f"Rail{row}", (1.014, 0.014, 0.055), brass, (0, y - 0.066, 0.062), bevel=0.002)
-        for column in range(4):
-            slot = row * 4 + column + 1
-            x = (column - 1.5) * 0.25
-            box(f"Bay{slot}", (0.237, 0.124, 0.012), palette.bakelite(), (x, y, 0.048), bevel=0.002)
+    box("Cabinet", (width, height, 0.097), walnut, (0, 0, -0.024), bevel=0.009)
+    box("Faceplate", (width - 0.042, height - 0.042, 0.020), iron, (0, 0, 0.026), bevel=0.006)
+    box("HeaderBezel", (face_width, 0.162, 0.014), brass, (0, header_y, 0.040), bevel=0.004)
+    box("Header", (face_width - 0.026, 0.138, 0.007), palette.bakelite(), (0, header_y, 0.049), bevel=0.003)
+    box("SignalHousing", (0.152, 0.073, 0.112), iron, (-width * 0.32, top + 0.022, 0.043), bevel=0.004)
+    box("SignalLens", (0.115, 0.043, 0.016), palette.signal_red(), (-width * 0.32, top + 0.022, 0.104), bevel=0.003)
+    box("ReaderBezel", (face_width, reader_height, 0.025), brass, (0, reader_y, 0.043), bevel=0.006)
+    box("ReaderGlass", (face_width - 0.035, reader_height - 0.028, 0.009), felt,
+        (0, reader_y, 0.057), bevel=0.006)
+    bay_height = first_bay_y - last_bay_y + slot_height + 0.019
+    box("BayLiner", (face_width, bay_height, 0.012), palette.black_slot(),
+        (0, (first_bay_y + last_bay_y) / 2, 0.040), bevel=0.003)
+
+    column_pitch = (face_width - 0.014) / columns
+    for row in range(rows):
+        y = first_bay_y - row * row_pitch
+        rail_y = y - slot_height / 2 - 0.004
+        box(f"Rail{row}", (face_width, 0.014, 0.055), brass, (0, rail_y, 0.062), bevel=0.002)
+        for column in range(columns):
+            slot = row * columns + column + 1
+            x = (column - (columns - 1) / 2) * column_pitch
+            box(f"Bay{slot}", (column_pitch - 0.013, slot_height, 0.012), palette.bakelite(),
+                (x, y, 0.048), bevel=0.002)
             if slot <= 11:
                 empty(f"Slot{slot}", (x, y, 0.058))
             else:
@@ -70,7 +87,10 @@ def build_tape():
 
 
 if __name__ == "__main__":
-    for name, build in (("archive_rack", build_rack), ("archive_tape", build_tape)):
+    for name, columns in (("archive_rack", 4), ("archive_rack_compact", 3)):
         new_scene()
-        build()
+        build_rack(columns)
         export(str(DIRECTORY / f"{name}.glb"))
+    new_scene()
+    build_tape()
+    export(str(DIRECTORY / "archive_tape.glb"))

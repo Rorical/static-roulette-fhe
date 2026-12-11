@@ -140,6 +140,18 @@ msgstr "领取中…"
 msgid "ACHIEVEMENTS_RETRY"
 msgstr "重试领取"
 
+msgid "ACHIEVEMENTS_LOADING"
+msgstr "正在读取档案…"
+
+msgid "ACHIEVEMENTS_LOAD_FAILED"
+msgstr "无法读取档案。"
+
+msgid "ACHIEVEMENTS_VERIFY_CLAIM"
+msgstr "请先刷新领取状态。"
+
+msgid "ACHIEVEMENTS_REFRESH"
+msgstr "刷新档案"
+
 msgid "ACHIEVEMENTS_EXPLORER"
 msgstr "Etherscan ↗"
 
@@ -159,7 +171,7 @@ msgid "ACHIEVEMENT_FIRST_LISTEN_TITLE"
 msgstr "初次监听"
 
 msgid "ACHIEVEMENT_FIRST_LISTEN_CONDITION"
-msgstr "完成任意一局。"
+msgstr "完成一局。在 PvP 中，同一局只能由一名玩家用于领取「初次监听」。"
 
 msgid "ACHIEVEMENT_BANISHED_TITLE"
 msgstr "放逐"
@@ -201,7 +213,7 @@ msgid "ACHIEVEMENT_OPEN_LINE_TITLE"
 msgstr "线路接通"
 
 msgid "ACHIEVEMENT_OPEN_LINE_CONDITION"
-msgstr "首次赢得 PvP 对局。"
+msgstr "赢得一场 PvP 对局。"
 
 msgid "ACHIEVEMENT_HIGH_WIRE_TITLE"
 msgstr "走钢丝"
@@ -213,7 +225,7 @@ msgid "ACHIEVEMENT_SIGNAL_STRENGTH_TITLE"
 msgstr "信号强度"
 
 msgid "ACHIEVEMENT_SIGNAL_STRENGTH_CONDITION"
-msgstr "PvP 评分达到 1,300。"
+msgstr "当前 PvP 评分至少为 1,300。"
 
 msgid "ACHIEVEMENT_REGULAR_TITLE"
 msgstr "常驻监听员"

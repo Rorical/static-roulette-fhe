@@ -6,6 +6,7 @@ signal exited
 signal inspected(id: int)
 signal activated
 
+const RACK := preload("res://props/achievements/archive_rack.gd")
 const CATALOG := preload("res://ui/achievements/achievement_catalog.gd")
 const PAPER := Color("#eee0be")
 const AMBER := Color("#ffbf67")
@@ -47,6 +48,9 @@ func _ready() -> void:
 		slot.pressed.connect(inspected.emit.bind(id))
 		_slots[id] = slot
 		var label := _label(_detail, INK)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.add_theme_constant_override("line_spacing", 0)
 		_names[id] = label
 	_title = _label(_detail, PAPER)
 	_condition = _label(_detail, Color("#d4cbb1"))
@@ -58,7 +62,8 @@ func _ready() -> void:
 
 
 func update_display(
-	open: bool, selected: int, items: Dictionary, owned_count: int, action_key: String,
+	open: bool, selected: int, items: Dictionary, owned_count: int, status_key: String,
+	action_key: String,
 	action_disabled: bool
 ) -> void:
 	_detail.visible = open
@@ -68,7 +73,8 @@ func update_display(
 	_heading.text = _entry.tooltip_text
 	_back.tooltip_text = tr("ACHIEVEMENTS_BACK")
 	_back.accessibility_name = _back.tooltip_text
-	_count.text = "%02d / %02d" % [owned_count, CATALOG.ENTRIES.size()]
+	var owned_text := "%02d" % owned_count if owned_count >= 0 else "–"
+	_count.text = "%s / %02d" % [owned_text, CATALOG.ENTRIES.size()]
 	for id: int in _slots:
 		var slot := _slots[id]
 		var item: Dictionary = items.get(id, {})
@@ -79,7 +85,7 @@ func update_display(
 		label.text = title if item.get("owned", false) or item.get("claimable", false) else ""
 		label.add_theme_color_override("font_color", INK if item.get("owned", false) else PAPER)
 	_title.text = tr(CATALOG.title_key(selected))
-	_condition.text = tr(CATALOG.condition_key(selected))
+	_condition.text = tr(CATALOG.condition_key(selected) if status_key.is_empty() else status_key)
 	var rarity: String = CATALOG.ENTRIES[selected].rarity
 	_rarity.text = tr("ACHIEVEMENTS_" + rarity.to_upper())
 	_rarity.add_theme_color_override("font_color", CATALOG.INKS[rarity])
@@ -88,76 +94,85 @@ func update_display(
 	_action.disabled = action_disabled
 
 
-func project(rack: Node3D, camera: Camera3D, open: bool) -> void:
+func project(rack: RACK, camera: Camera3D, open: bool) -> void:
 	var unit := size.x / float(get_window().size.x)
+	var cabinet := rack.face_bounds("Cabinet")
 	if not open:
-		_project_entry(rack, camera, unit)
+		_project_entry(rack, camera, cabinet, unit)
 		return
-	var rack_rect := _project_rect(rack, camera, Vector3(0, -0.060, 0.06), Vector2(1.10, 0.92))
+	var rack_rect := _project_rect(rack, camera, cabinet)
 	var scale_factor := rack_rect.size.x / (362.0 * unit)
-	_place(_heading, _project_rect(rack, camera, Vector3(-0.146, 0.311, 0.052), Vector2(0.639, 0.09)))
-	_place(_count, _project_rect(rack, camera, Vector3(0.306, 0.311, 0.052), Vector2(0.153, 0.07)))
-	var back_rect := _project_rect(rack, camera, Vector3(0.452, 0.311, 0.052), Vector2(0.106, 0.084))
-	_place(_back, _minimum_touch_rect(back_rect, unit))
-	_font(_heading, 20, unit, scale_factor)
-	_font(_count, 13, unit, scale_factor)
-	_font(_back, 23, unit, scale_factor)
-
+	_layout_header(_project_rect(rack, camera, rack.face_bounds("Header")), unit, scale_factor)
 	for id: int in _slots:
-		var center: Vector3 = rack.tape_center(id)
-		_place(_slots[id], _project_rect(rack, camera, center, Vector2(0.235, 0.125)))
-		var caption := _project_rect(rack, camera, center + Vector3(0, 0.013, 0), Vector2(0.192, 0.073))
-		_place_caption(_names[id], caption, unit, scale_factor)
-	_layout_reader(rack, camera, unit, scale_factor)
+		_place(_slots[id], _project_rect(rack, camera, rack.face_bounds("Bay%d" % id)))
+		var paper := _project_rect(rack, camera, rack.paper_bounds(id))
+		_place_caption(_names[id], paper, unit, scale_factor)
+	_layout_reader(_project_rect(rack, camera, rack.face_bounds("ReaderGlass")), unit, scale_factor)
 
 
-func _place_caption(label: Label, rect: Rect2, unit: float, scale_factor: float) -> void:
-	_font(label, 12, unit, scale_factor)
-	var width := label.get_theme_font("font").get_string_size(
-		label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")
-	).x
-	# These are printed strips. Keep a 12px baseline and condense wide titles in narrow bays.
-	var typeset_width := maxf(rect.size.x, ceilf(width) + 2.0)
-	label.scale.x = rect.size.x / typeset_width
-	_place(label, Rect2(rect.position, Vector2(typeset_width, rect.size.y)))
+func _place_caption(label: Label, paper: Rect2, unit: float, scale_factor: float) -> void:
+	var inset := paper.grow_individual(-4.0 * unit, -1.0 * unit, -4.0 * unit, -1.0 * unit)
+	var rect := Rect2(inset.position.ceil(), inset.end.floor() - inset.position.ceil())
+	var points := maxi(1, roundi(12.0 * unit * clampf(scale_factor, 0.90, 1.36)))
+	var font := label.get_theme_font("font")
+	# Reserve two lines for long names without changing the proportions of the glyphs.
+	while points > 1 and 2.0 * font.get_height(points) > rect.size.y:
+		points -= 1
+	_set_font_size(label, points)
+	_place(label, rect)
 
 
-func _project_entry(rack: Node3D, camera: Camera3D, unit: float) -> void:
-	var center := rack.to_global(Vector3(0, -0.060, 0.06))
+func _layout_header(bounds: Rect2, unit: float, scale_factor: float) -> void:
+	var row := bounds.grow(-6.0 * unit)
+	var gap := 10.0 * unit
+	var back_width := 44.0 * unit
+	var count_width := 62.0 * unit * scale_factor
+	var count_left := row.end.x - back_width - gap - count_width
+	_font(_heading, 20, unit, scale_factor)
+	_font(_count, 14, unit, scale_factor)
+	_font(_back, 22, unit, scale_factor)
+	_place(_heading, Rect2(row.position, Vector2(count_left - row.position.x - gap, row.size.y)))
+	_place(_count, Rect2(Vector2(count_left, row.position.y), Vector2(count_width, row.size.y)))
+	var back_origin := Vector2(row.end.x - back_width, row.get_center().y - back_width / 2.0)
+	_place(_back, Rect2(back_origin, Vector2.ONE * back_width))
+
+
+func _project_entry(rack: RACK, camera: Camera3D, cabinet: AABB, unit: float) -> void:
+	var center := rack.to_global(cabinet.get_center())
 	var facing_camera := rack.global_basis.z.dot(camera.global_position - center) > 0.0
 	_entry.visible = facing_camera and not camera.is_position_behind(center)
 	if not _entry.visible:
 		return
-	var hit_box := _project_rect(rack, camera, Vector3(0, -0.060, 0.06), Vector2(1.10, 0.92))
-	hit_box = _minimum_touch_rect(hit_box, unit)
+	var hit_box := _minimum_touch_rect(_project_rect(rack, camera, cabinet), unit)
 	_entry.visible = Rect2(Vector2.ZERO, size).has_point(hit_box.get_center())
 	_place(_entry, hit_box)
 
 
-func _layout_reader(rack: Node3D, camera: Camera3D, unit: float, scale_factor: float) -> void:
-	var reader := _project_rect(rack, camera, Vector3(0, -0.330, 0.063), Vector2(0.918, 0.26))
-	var width := reader.size.x
-	var top := reader.position
-	var title_height := 21.0 * unit * scale_factor
-	var action_height := maxf(44.0, 32.0 * scale_factor) * unit
-	var action_width := minf(width * 0.47, 146.0 * unit * scale_factor)
-	var action_top := reader.end.y - action_height + 3.0 * unit
-	_place(_title, Rect2(top, Vector2(width, title_height)))
-	_place(_condition, Rect2(top + Vector2(0, title_height), Vector2(width, action_top - top.y - title_height + 5.0 * unit)))
-	_place(_rarity, Rect2(Vector2(top.x, action_top), Vector2(width - action_width, action_height)))
-	_place(_action, Rect2(Vector2(reader.end.x - action_width, action_top), Vector2(action_width, action_height)))
-	_font(_title, 19, unit, scale_factor)
-	_font(_condition, 14, unit, scale_factor)
+func _layout_reader(bounds: Rect2, unit: float, scale_factor: float) -> void:
+	var reader := bounds.grow(-9.0 * unit)
+	var title_height := 24.0 * unit * clampf(scale_factor, 1.0, 1.36)
+	var action_height := maxf(44.0, 33.0 * scale_factor) * unit
+	var action_width := minf(reader.size.x * 0.58, 164.0 * unit * clampf(scale_factor, 1.0, 1.36))
+	var action_top := reader.end.y - action_height
+	var condition_top := reader.position.y + title_height + 4.0 * unit
+	_font(_title, 21, unit, scale_factor)
+	_font(_condition, 15, unit, scale_factor)
 	_font(_rarity, 13, unit, scale_factor)
 	_font(_action, 15, unit, scale_factor)
+	_place(_title, Rect2(reader.position, Vector2(reader.size.x, title_height)))
+	_place(_condition, Rect2(
+		Vector2(reader.position.x, condition_top),
+		Vector2(reader.size.x, action_top - condition_top - 4.0 * unit)
+	))
+	_place(_rarity, Rect2(Vector2(reader.position.x, action_top), Vector2(reader.size.x - action_width, action_height)))
+	_place(_action, Rect2(Vector2(reader.end.x - action_width, action_top), Vector2(action_width, action_height)))
 
 
-func _project_rect(rack: Node3D, camera: Camera3D, center: Vector3, span: Vector2) -> Rect2:
+func _project_rect(rack: RACK, camera: Camera3D, bounds: AABB) -> Rect2:
 	var frame := camera.get_viewport().get_visible_rect().size
-	var half_span := Vector3(span.x, -span.y, 0) * 0.5
-	var top_left := camera.unproject_position(rack.to_global(center - half_span)) * size / frame
-	var bottom_right := camera.unproject_position(rack.to_global(center + half_span)) * size / frame
-	return Rect2(top_left, bottom_right - top_left).abs()
+	var top_left := camera.unproject_position(rack.to_global(Vector3(bounds.position.x, bounds.end.y, bounds.end.z)))
+	var bottom_right := camera.unproject_position(rack.to_global(Vector3(bounds.end.x, bounds.position.y, bounds.end.z)))
+	return Rect2(top_left * size / frame, (bottom_right - top_left) * size / frame).abs()
 
 
 func _minimum_touch_rect(rect: Rect2, unit: float) -> Rect2:
@@ -172,6 +187,10 @@ func _place(control: Control, rect: Rect2) -> void:
 
 func _font(control: Control, pixels: int, unit: float, scale_factor: float) -> void:
 	var points := maxi(1, roundi(pixels * unit * clampf(scale_factor, 0.90, 1.36)))
+	_set_font_size(control, points)
+
+
+func _set_font_size(control: Control, points: int) -> void:
 	if control.get_theme_font_size("font_size") != points:
 		control.add_theme_font_size_override("font_size", points)
 

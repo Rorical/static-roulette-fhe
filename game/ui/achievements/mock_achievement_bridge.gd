@@ -5,12 +5,15 @@ signal message(packet: Dictionary)
 
 const CATALOG := preload("res://ui/achievements/achievement_catalog.gd")
 const FIXTURE_GAME := "9007199254740993"
+const MAX_GAME_ID := "115792089237316195423570985008687907853269984665640564039457584007913129639935"
 
 var _items: Dictionary[int, Dictionary] = {}
+var _qualifying_modes: Dictionary[int, Dictionary] = {}
 var _claiming := false
 
 
 func seed(owned_ids: Array) -> void:
+	_qualifying_modes.clear()
 	var english := TranslationServer.get_translation_object("en")
 	for id: int in CATALOG.ENTRIES:
 		var definition: Dictionary = CATALOG.ENTRIES[id]
@@ -36,9 +39,17 @@ func claimAchievement(id: Variant, gameId: Variant = null, mode: Variant = null)
 	if item.is_empty() or not _valid_claim_arguments(item.kind, gameId, mode):
 		_emit_error("ERR_INPUT")
 		return
-	if not item.claimable or item.owned or not _matches_claim(item, gameId, mode):
+	if not item.claimable or item.owned:
 		_emit_error("ERR_TX_FAILED")
 		return
+	if item.kind == 1:
+		var modes: Array = _qualifying_modes[achievement_id].get(gameId.lstrip("0"), [])
+		if mode == null and modes.size() > 1:
+			_emit_error("ERR_INPUT")
+			return
+		if modes.is_empty() or (mode != null and not modes.has(mode)):
+			_emit_error("ERR_TX_FAILED")
+			return
 	_claiming = true
 	await get_tree().create_timer(0.35).timeout
 	_claiming = false
@@ -58,6 +69,10 @@ func finish_mock_game(id: int, game_id := FIXTURE_GAME, mode := "pve") -> void:
 		return
 	item.claimable = true
 	if item.kind == 1:
+		var games: Dictionary = _qualifying_modes.get_or_add(id, {})
+		var modes: Array = games.get_or_add(game_id, [])
+		if not modes.has(mode):
+			modes.append(mode)
 		item.gameId = game_id
 		item.mode = mode
 	message.emit({"type": "achievementUnlockable", "id": id, "gameId": game_id, "mode": mode})
@@ -76,16 +91,12 @@ func _catalog_id(id: Variant) -> int:
 func _valid_claim_arguments(kind: int, game_id: Variant, mode: Variant) -> bool:
 	if kind == 0:
 		return game_id == null and mode == null
-	return (
-		game_id is String and game_id.length() <= 78 and _is_decimal(game_id)
-		and not game_id.lstrip("0").is_empty() and (mode == null or mode in ["pve", "pvp"])
-	)
-
-
-func _matches_claim(item: Dictionary, game_id: Variant, mode: Variant) -> bool:
-	return item.kind == 0 or (
-		item.gameId == game_id.lstrip("0") and (mode == null or item.mode == mode)
-	)
+	if not game_id is String or game_id.length() > MAX_GAME_ID.length() or not _is_decimal(game_id):
+		return false
+	var significant: String = game_id.lstrip("0")
+	return not significant.is_empty() and (
+		significant.length() < MAX_GAME_ID.length() or significant <= MAX_GAME_ID
+	) and (mode == null or mode in ["pve", "pvp"])
 
 
 func _is_decimal(value: String) -> bool:
@@ -98,4 +109,7 @@ func _is_decimal(value: String) -> bool:
 
 
 func _emit_error(key: String) -> void:
-	message.emit({"type": "error", "command": "claimAchievement", "message": key, "needsFunds": false})
+	message.emit({
+		"type": "error", "command": "claimAchievement", "message": key,
+		"needsFunds": false, "requestId": null,
+	})
