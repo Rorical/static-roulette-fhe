@@ -1,8 +1,7 @@
-import { setPrevRandao } from "@nomicfoundation/hardhat-network-helpers";
 import { expect } from "chai";
 import { ethers, fhevm } from "hardhat";
 import type { StaticRouletteHarness } from "../types";
-import { confirmed, decryptOutcome } from "./duel-client";
+import { confirmed, decryptPending } from "./duel-client";
 
 export async function deployHarness() {
   const [player, outsider] = await ethers.getSigners();
@@ -34,8 +33,8 @@ export async function configure(
 }
 
 export async function resolve(roulette: StaticRouletteHarness, id: bigint) {
-  const { value, proof } = await decryptOutcome((await roulette.getGame(id)).pendingHandle);
-  return confirmed(roulette.resolve(id, value, proof));
+  const { cleartexts, proof } = await decryptPending(await roulette.getGame(id));
+  return confirmed(roulette.resolve(id, cleartexts, proof));
 }
 
 export async function play(roulette: StaticRouletteHarness, id: bigint, toSpeaker: boolean) {
@@ -48,21 +47,23 @@ export async function expectDenied(decrypt: Promise<unknown>) {
   expect(result[0].status).to.equal("rejected");
 }
 
+export function expandSeed(seed: bigint, gameId: bigint, bounds: number[]) {
+  const coder = ethers.AbiCoder.defaultAbiCoder();
+  return bounds.map((bound, counter) => {
+    const digest = ethers.keccak256(coder.encode(["uint64", "uint256", "uint256"], [seed, gameId, counter]));
+    return Number(BigInt(digest) % BigInt(bound));
+  });
+}
+
 export async function setFixtureRolls(
+  roulette: StaticRouletteHarness,
   gameId: bigint,
-  modulus: number,
-  count: number,
+  bounds: number[],
   accepts: (rolls: number[]) => boolean,
 ) {
-  const coder = ethers.AbiCoder.defaultAbiCoder();
-  // A configured game starts at nonce zero, so the next block can target exact public draws.
-  for (let prevRandao = 0n; ; ++prevRandao) {
-    const rolls = Array.from({ length: count }, (_, nonce) => {
-      const digest = ethers.keccak256(coder.encode(["uint256", "uint256", "uint256"], [prevRandao, gameId, nonce]));
-      return Number(BigInt(digest) % BigInt(modulus));
-    });
-    if (accepts(rolls)) {
-      await setPrevRandao(prevRandao);
+  for (let seed = 0n; ; ++seed) {
+    if (accepts(expandSeed(seed, gameId, bounds))) {
+      await confirmed(roulette.setNextSeed(seed));
       return;
     }
   }

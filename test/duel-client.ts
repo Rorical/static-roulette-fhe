@@ -15,12 +15,32 @@ export const Item = {
   Earplugs: 7,
 } as const;
 
-export async function decryptOutcome(handle: string) {
+export const Pending = { None: 0n, Play: 1n, Entity: 2n, Start: 3n, Item: 4n };
+
+type PendingState = {
+  pending: bigint;
+  pendingHandle: string;
+  pendingSeed: string;
+  pendingHostOk: string;
+  pendingGuestOk: string;
+};
+
+export async function decryptPending(game: PendingState) {
   const start = Date.now();
-  const result = await fhevm.publicDecrypt([handle]);
-  const value = result.clearValues[handle as `0x${string}`];
-  expect(typeof value).to.equal("bigint");
-  return { value: value as bigint, proof: result.decryptionProof, decryptMs: Date.now() - start };
+  const handles = [game.pendingSeed];
+  if (game.pending === Pending.Play || game.pending === Pending.Entity) {
+    handles.unshift(game.pendingHandle);
+  } else if (game.pending === Pending.Start && BigInt(game.pendingHostOk) !== 0n) {
+    handles.push(game.pendingHostOk, game.pendingGuestOk);
+  }
+  const result = await fhevm.publicDecrypt(handles);
+  return {
+    value: result.clearValues[game.pendingHandle as `0x${string}`] as bigint | undefined,
+    seed: result.clearValues[game.pendingSeed as `0x${string}`] as bigint,
+    cleartexts: result.abiEncodedClearValues,
+    proof: result.decryptionProof,
+    decryptMs: Date.now() - start,
+  };
 }
 
 export async function confirmed(transaction: Promise<ContractTransactionResponse>): Promise<TransactionReceipt> {
@@ -52,7 +72,7 @@ export async function playFullGame(
     recordReceipt(action, await confirmed(transaction));
   }
 
-  await submit("startGame", roulette.startGame(randomActionGas));
+  await submit("startGame", roulette.startGame(player, randomActionGas));
   const gameId = await roulette.currentGameOf(player);
 
   for (let step = 0; step < 200; ++step) {
@@ -64,12 +84,12 @@ export async function playFullGame(
     }
 
     if (game.pending !== 0n || game.activeSide === 1n) {
-      const decrypted = game.pending !== 0n ? await decryptOutcome(game.pendingHandle) : undefined;
+      const decrypted = game.pending !== 0n ? await decryptPending(game) : undefined;
       let receipt: TransactionReceipt;
       try {
         receipt = await confirmed(
           decrypted
-            ? roulette.resolve(gameId, decrypted.value, decrypted.proof, randomActionGas)
+            ? roulette.resolve(gameId, decrypted.cleartexts, decrypted.proof, randomActionGas)
             : roulette.advanceEntity(gameId, randomActionGas),
         );
       } catch (error) {
@@ -80,7 +100,12 @@ export async function playFullGame(
         continue;
       }
       if (decrypted) {
-        recordReceipt("resolve", receipt, decrypted.decryptMs, Number(decrypted.value));
+        recordReceipt(
+          "resolve",
+          receipt,
+          decrypted.decryptMs,
+          decrypted.value === undefined ? undefined : Number(decrypted.value),
+        );
       } else {
         recordReceipt("advanceEntity", receipt);
       }

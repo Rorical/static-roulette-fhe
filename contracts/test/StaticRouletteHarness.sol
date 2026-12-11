@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {FHE, ebool} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, ebool, euint64} from "@fhevm/solidity/lib/FHE.sol";
 import {StaticRoulette} from "../StaticRoulette.sol";
 
 /// @title Static Roulette fixture
@@ -44,7 +44,7 @@ contract StaticRouletteHarness is StaticRoulette {
             if (position.tapes[index]) ++state.contaminatedCount;
             ebool contaminated = FHE.allowThis(position.tapes[index] ? FHE.not(clean) : clean);
             game.tapes[index].contaminated = contaminated;
-            if ((state.knownMask[0] & _bit(index)) != 0) FHE.allow(contaminated, state.player);
+            if ((state.knownMask[0] & _bit(index)) != 0) FHE.allow(contaminated, state.session[0]);
         }
     }
 
@@ -52,14 +52,30 @@ contract StaticRouletteHarness is StaticRoulette {
     function dealEight() external {
         Game storage game = _fixture();
         game.state.sanity = [MAX_SANITY, MAX_SANITY];
-        _loadRound(_gameCount, game, 8);
+        _loadRound(_gameCount, game, 8, Rolls(0, 0));
+    }
+
+    uint64 private _fixtureSeed;
+    bool private _useFixtureSeed;
+
+    /// @notice Set a seed for the next commitment in a deterministic rules fixture.
+    /// @param seed The test seed.
+    function setNextSeed(uint64 seed) external {
+        _fixtureSeed = seed;
+        _useFixtureSeed = true;
+    }
+
+    function _newSeed() internal override returns (euint64) {
+        if (!_useFixtureSeed) return super._newSeed();
+        _useFixtureSeed = false;
+        return FHE.asEuint64(_fixtureSeed);
     }
 
     function _fixture() private returns (Game storage game) {
         uint256 gameId = ++_gameCount;
         currentGameOf[msg.sender] = gameId;
         game = _games[gameId];
-        game.state.player = msg.sender;
+        _setSeat(game.state, 0, msg.sender, msg.sender);
         game.state.status = Status.PLAYING;
         game.state.winner = NO_WINNER;
     }

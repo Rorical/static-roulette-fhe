@@ -23,16 +23,21 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
         NONE,
         PLAYING,
         FINISHED,
-        ABANDONED
+        ABANDONED,
+        WAITING,
+        CANCELLED
     }
     enum Pending {
         NONE,
         PLAY,
-        ENTITY
+        ENTITY,
+        START,
+        ITEM
     }
 
     struct GameView {
-        address player;
+        address[2] owner;
+        address[2] session;
         Status status;
         uint8 winner;
         uint8 activeSide;
@@ -50,6 +55,12 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
         Pending pending;
         bytes32 pendingHandle;
         bool pendingToSpeaker;
+        bytes32 pendingSeed;
+        Item pendingItem;
+        bytes32 pendingHostOk;
+        bytes32 pendingGuestOk;
+        uint8 tier;
+        uint64 deadline;
     }
 
     struct Tape {
@@ -60,7 +71,11 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
     struct Game {
         GameView state;
         Tape[8] tapes;
-        uint256 nonce;
+    }
+
+    struct Rolls {
+        uint64 seed;
+        uint256 counter;
     }
 
     uint8 internal constant NO_WINNER = 2;
@@ -111,6 +126,11 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
     /// @param side The acting side.
     /// @param handle The publicly decryptable action byte.
     event OutcomePending(uint256 indexed gameId, uint8 side, bytes32 handle);
+    /// @notice A pending seed was verified and can be used to reproduce the public rolls.
+    /// @param gameId The game affected.
+    /// @param kind The action settled.
+    /// @param seed The verified seed.
+    event SeedRevealed(uint256 indexed gameId, Pending kind, uint64 seed);
     /// @notice A tape was played.
     /// @param gameId The game affected.
     /// @param side The acting side.
@@ -137,15 +157,15 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
 
     error ItemUnavailable();
 
-    function _startRound(uint256 gameId, Game storage game) internal {
-        uint8 count = 3 + _roll(gameId, game, 6);
-        _loadRound(gameId, game, count);
+    function _startRound(uint256 gameId, Game storage game, Rolls memory rolls) internal {
+        uint8 count = 3 + _roll(gameId, rolls, 6);
+        _loadRound(gameId, game, count, rolls);
     }
 
-    function _loadRound(uint256 gameId, Game storage game, uint8 count) internal {
+    function _loadRound(uint256 gameId, Game storage game, uint8 count, Rolls memory rolls) internal {
         GameView storage state = game.state;
         uint8 minimum = state.overloaded ? (count + 1) / 2 : 1;
-        uint8 contaminatedCount = minimum + _roll(gameId, game, count - minimum);
+        uint8 contaminatedCount = minimum + _roll(gameId, rolls, count - minimum);
         state.roundNumber++;
         state.tapeCount = count;
         state.contaminatedCount = contaminatedCount;
@@ -169,21 +189,20 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
             game.tapes[position] = Tape(FHE.allowThis(contaminated), ebool.wrap(bytes32(0)));
         }
 
-        uint8 draws = state.roundNumber == 1 ? 2 : 2 + _roll(gameId, game, 2);
+        uint8 draws = state.roundNumber == 1 ? 2 : 2 + _roll(gameId, rolls, 2);
         for (uint8 side; side < 2; ++side) {
-            for (uint8 draw; draw < draws; ++draw) _drawItem(gameId, game, side);
+            for (uint8 draw; draw < draws; ++draw) _drawItem(gameId, game, side, rolls);
         }
     }
 
-    // Inclusion and ordering can bias these public rolls. Tape order uses FHE randomness instead.
-    function _roll(uint256 gameId, Game storage game, uint8 upperBound) internal returns (uint8) {
-        return uint8(uint256(keccak256(abi.encode(block.prevrandao, gameId, game.nonce++))) % upperBound);
+    function _roll(uint256 gameId, Rolls memory rolls, uint8 upperBound) internal pure returns (uint8) {
+        return uint8(uint256(keccak256(abi.encode(rolls.seed, gameId, rolls.counter++))) % upperBound);
     }
 
-    function _drawItem(uint256 gameId, Game storage game, uint8 side) private {
+    function _drawItem(uint256 gameId, Game storage game, uint8 side, Rolls memory rolls) private {
         GameView storage state = game.state;
         if (state.items[side].length == ITEM_SLOTS) return;
-        Item item = Item(_roll(gameId, game, state.overloaded ? 7 : 8));
+        Item item = Item(_roll(gameId, rolls, state.overloaded ? 7 : 8));
         state.items[side].push(item);
         emit ItemDrawn(gameId, side, item);
     }
@@ -216,7 +235,11 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
         items.pop();
     }
 
-    function _useItem(uint256 gameId, Game storage game, Item item, uint256 index) internal {
+    function _randomItem(Item item) internal pure returns (bool) {
+        return item == Item.GRAPPLE_HOOK || item == Item.MONITOR_LOG || item == Item.DEGAUSSER;
+    }
+
+    function _useItem(uint256 gameId, Game storage game, Item item, uint256 index, Rolls memory rolls) internal {
         if (index == ITEM_SLOTS) revert ItemUnavailable();
         GameView storage state = game.state;
         uint8 side = state.activeSide;
@@ -228,20 +251,20 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
             _learn(game, side, state.head);
             emit TapesLearned(gameId, side, _bit(state.head));
         } else if (item == Item.MONITOR_LOG) {
-            _readMonitor(gameId, game, side);
+            _readMonitor(gameId, game, side, rolls);
         } else if (item == Item.DEGAUSSER) {
             uint8 position = state.head++;
             ebool tape = game.tapes[position].contaminated;
             FHE.makePubliclyDecryptable(tape);
             emit TapeEjected(gameId, position, ebool.unwrap(tape));
-            _drawItem(gameId, game, side);
-            _reloadIfEmpty(gameId, game);
+            _drawItem(gameId, game, side, rolls);
+            _reloadIfEmpty(gameId, game, rolls);
         } else if (item == Item.OVERWRITE_HEAD) {
             _overwrite(gameId, game, side);
         } else if (item == Item.JAMMER) {
             state.jammed[opponent] = true;
         } else if (item == Item.GRAPPLE_HOOK) {
-            _grapple(gameId, game, opponent);
+            _grapple(gameId, game, opponent, rolls);
         } else if (item == Item.AMP_KNOB) {
             state.amplified = true;
         } else {
@@ -252,11 +275,11 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
     function _learn(Game storage game, uint8 side, uint8 position) private {
         GameView storage state = game.state;
         state.knownMask[side] |= _bit(position);
-        if (side == 0) FHE.allow(game.tapes[position].contaminated, state.player);
+        if (state.session[side] != address(0)) FHE.allow(game.tapes[position].contaminated, state.session[side]);
     }
 
     /// @dev Read positions are public onchain, unlike the closed monitor in the original duel.
-    function _readMonitor(uint256 gameId, Game storage game, uint8 side) private {
+    function _readMonitor(uint256 gameId, Game storage game, uint8 side, Rolls memory rolls) private {
         GameView storage state = game.state;
         uint8[8] memory unread;
         uint8 count;
@@ -264,13 +287,13 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
             if ((state.knownMask[side] & _bit(position)) == 0) unread[count++] = position;
         }
         if (count == 0) {
-            _drawItem(gameId, game, side);
+            _drawItem(gameId, game, side, rolls);
             return;
         }
 
         uint8 mask;
         for (uint8 read; read < 2 && count != 0; ++read) {
-            uint8 index = _roll(gameId, game, count);
+            uint8 index = _roll(gameId, rolls, count);
             uint8 position = unread[index];
             unread[index] = unread[--count];
             _learn(game, side, position);
@@ -285,12 +308,12 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
         Tape storage tape = game.tapes[state.head];
 
         // The original change survives repeat uses. A repeat cannot change a tape
-        // and must not grant access to an entity's earlier result.
+        // and must not grant access to the earlier result.
         if ((state.overwriteUsed & mask) == 0) {
             tape.overwritten = FHE.allowThis(FHE.not(tape.contaminated));
             tape.contaminated = FHE.allowThis(FHE.asEbool(true));
             state.overwriteUsed |= mask;
-            if (side == 0) FHE.allow(tape.overwritten, state.player);
+            if (state.session[side] != address(0)) FHE.allow(tape.overwritten, state.session[side]);
         }
         for (uint8 learner; learner < 2; ++learner) {
             state.knownMask[learner] |= mask;
@@ -298,9 +321,9 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
         }
     }
 
-    function _grapple(uint256 gameId, Game storage game, uint8 opponent) private {
+    function _grapple(uint256 gameId, Game storage game, uint8 opponent, Rolls memory rolls) private {
         Item[] storage items = game.state.items[opponent];
-        uint8 target = _roll(gameId, game, _grappleTargets(items));
+        uint8 target = _roll(gameId, rolls, _grappleTargets(items));
         for (uint256 index; index < items.length; ++index) {
             Item item = items[index];
             if (item == Item.GRAPPLE_HOOK) continue;
@@ -316,7 +339,14 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
         }
     }
 
-    function _applyPlay(uint256 gameId, Game storage game, bool toSpeaker, bool contaminated, bool doubled) internal {
+    function _applyPlay(
+        uint256 gameId,
+        Game storage game,
+        bool toSpeaker,
+        bool contaminated,
+        bool doubled,
+        Rolls memory rolls
+    ) internal {
         GameView storage state = game.state;
         uint8 side = state.activeSide;
         ++state.head;
@@ -332,7 +362,7 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
             state.activeSide = 1 - side;
             emit TurnPassed(gameId, state.activeSide);
         }
-        _reloadIfEmpty(gameId, game);
+        _reloadIfEmpty(gameId, game, rolls);
     }
 
     function _hurt(uint256 gameId, GameView storage state, uint8 side, uint8 damage) private {
@@ -350,8 +380,8 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
         }
     }
 
-    function _reloadIfEmpty(uint256 gameId, Game storage game) private {
-        if (game.state.head == game.state.tapeCount) _startRound(gameId, game);
+    function _reloadIfEmpty(uint256 gameId, Game storage game, Rolls memory rolls) private {
+        if (game.state.head == game.state.tapeCount) _startRound(gameId, game, rolls);
     }
 
     function _bit(uint8 position) internal pure returns (uint8) {
