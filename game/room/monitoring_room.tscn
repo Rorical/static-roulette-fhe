@@ -1,4 +1,4 @@
-[gd_scene load_steps=16 format=3]
+[gd_scene load_steps=17 format=3]
 
 [ext_resource type="PackedScene" path="res://entities/unnamable/unnamable.tscn" id="1_entity"]
 [ext_resource type="Shader" path="res://rendering/vhs.gdshader" id="3_vhs"]
@@ -10,7 +10,8 @@
 [ext_resource type="Script" path="res://room/seat_camera.gd" id="9_camera"]
 [ext_resource type="Script" path="res://room/warning_beacon.gd" id="10_beacon"]
 [ext_resource type="Script" path="res://rendering/vhs_filter.gd" id="11_vhs_filter"]
-[ext_resource type="Script" path="res://room/turn_clock.gd" id="12_turn_clock"]
+[ext_resource type="PackedScene" path="res://room/turn_clock.tscn" id="12_turn_clock"]
+[ext_resource type="PackedScene" path="res://desk/timeout_switch.tscn" id="13_cutoff"]
 
 [sub_resource type="Environment" id="environment"]
 background_mode = 1
@@ -124,13 +125,15 @@ light_color = Color(0.8, 0.7, 0.5, 1)
 light_energy = 0.25
 omni_range = 1.4
 
-[node name="Instruments" type="CanvasLayer" parent="."]
+[node name="TimeoutSwitch" parent="World/Viewport/Desk" instance=ExtResource("13_cutoff")]
+position = Vector3(0.405, 0.0, 0.592)
 
-[node name="TurnClock" type="PanelContainer" parent="Instruments" node_paths=PackedStringArray("camera", "wall_clock")]
-visible = false
-script = ExtResource("12_turn_clock")
-camera = NodePath("../../World/Viewport/Camera")
-wall_clock = NodePath("../../World/Viewport/Room/Clock")
+[node name="TurnClock" parent="World/Viewport" node_paths=PackedStringArray("wall_clock", "cutoff_switch") instance=ExtResource("12_turn_clock")]
+position = Vector3(0.9, 0.990, -2.91)
+wall_clock = NodePath("../Room/Clock")
+cutoff_switch = NodePath("../Desk/TimeoutSwitch")
+
+[node name="Instruments" type="CanvasLayer" parent="."]
 
 [node name="HoverTag" type="Label" parent="Instruments" node_paths=PackedStringArray("desk", "camera")]
 visible = false
@@ -203,4 +206,4 @@ result_panel = NodePath("../Instruments/ResultPanel")
 result_label = NodePath("../Instruments/ResultPanel/Layout/ResultLabel")
 rematch_button = NodePath("../Instruments/ResultPanel/Layout/RematchButton")
 hurt_flash = NodePath("../Instruments/HurtFlash")
-turn_clock = NodePath("../Instruments/TurnClock")
+turn_clock = NodePath("../World/Viewport/TurnClock")

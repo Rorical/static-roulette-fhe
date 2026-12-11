@@ -324,6 +324,7 @@ func _set_chain(source: ChainDuelSource) -> void:
 	result_panel.hide()
 	beacon.is_active = false
 	entity.show_remote(_chain.is_pvp)
+	desk.show_remote_listener(_chain.is_pvp)
 	entity.show_remote_wait(false)
 	turn_clock.show_for_match(_chain.is_pvp)
 	rematch_button.visible = not _chain.is_pvp
@@ -407,8 +408,6 @@ func _replay_state(message: Dictionary) -> void:
 	beacon.is_active = _chain.duel.is_overloaded
 	if _chain.duel.winner == Duel.NO_WINNER:
 		return
-	if _chain.is_pvp:
-		turn_clock.show_for_match(false)
 	if message.spent == null and _result_game != _chain.game_id:
 		await _finish_duel(_chain.duel)
 	else:
@@ -464,7 +463,7 @@ func _replay_chain_action(event: Dictionary, effects: Array, message: Dictionary
 		action = DuelAction.play_to_speaker() if data.toSpeaker else DuelAction.play_to_headphones()
 		tape.kind = Tape.Kind.CONTAMINATED if data.contaminated else Tape.Kind.WHITE_NOISE
 		duel.tapes.pop_front()
-		if side == Desk.ENTITY_SIDE and data.toSpeaker:
+		if not _chain.is_pvp and side == Desk.ENTITY_SIDE and data.toSpeaker:
 			entity.stare(2.0)
 
 	for effect: Dictionary in effects:
@@ -472,6 +471,8 @@ func _replay_chain_action(event: Dictionary, effects: Array, message: Dictionary
 			destroyed_item = int(effect.data.item)
 		_chain.apply_effect(effect)
 	_chain.apply_knowledge(message.knowledge, duel.round_number, int(message.view.roundNumber))
+	if side == Desk.ENTITY_SIDE:
+		entity.glitch_remote_action()
 	await _animate_action(action, side, tape, destroyed_item)
 	desk.show_duel(duel, false)
 	for hurt_side in duel.sides.size():

@@ -156,10 +156,10 @@ func _verify_timeout() -> void:
 	_send_state([_event("TurnPassed", {"activeSide": 0})])
 	_send({"type": "clock", "deadline": Time.get_unix_time_from_system() - 1})
 	await create_timer(0.5).timeout
-	if not _director.turn_clock.is_claim_available():
+	if not _director.turn_clock.is_claim_available() or not _director.turn_clock.cutoff_switch.armed:
 		_fail("the expired opponent turn did not enable the cutoff")
 		return
-	_director.turn_clock.claim_pressed.emit()
+	_director.turn_clock.cutoff_switch.pressed.emit()
 	await create_timer(1.8).timeout
 	if not _claimed or not _director.result_panel.visible or _director.result_label.text != TranslationServer.translate("WIN"):
 		_fail("claimTimeout did not show the seat-one victory")

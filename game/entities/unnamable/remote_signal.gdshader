@@ -1,47 +1,40 @@
 shader_type spatial;
-render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled;
+render_mode diffuse_burley, specular_disabled, shadows_disabled;
 
-uniform bool awaiting_move = false;
 uniform float interference = 0.0;
+uniform vec4 surface_color : source_color;
 
-float hash(vec2 point) {
-	return fract(sin(dot(point, vec2(12.9898, 78.233))) * 43758.5453);
+varying vec3 sample_position;
+
+float hash(vec3 point) {
+	return fract(sin(dot(point, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
 }
 
-float ellipse(vec2 point, vec2 center, vec2 radius) {
-	return length((point - center) / radius) - 1.0;
-}
-
-float portrait(vec2 point, float bow) {
-	vec2 head = point - vec2(-bow * 0.085, -0.24 + bow * 0.105);
-	head.x += head.y * bow * 0.26;
-	float skull = ellipse(head, vec2(0.0), vec2(0.285, 0.38));
-	float neck = ellipse(point, vec2(-0.025, 0.095), vec2(0.17, 0.29));
-	float shoulders = ellipse(point, vec2(0.0, 0.62), vec2(0.76, 0.43));
-	return min(skull, min(neck, shoulders));
+void vertex() {
+	// World-height buckets tear across the clothing, face and sleeves together.
+	sample_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float band = floor(sample_position.y * 58.0);
+	float tick = floor(TIME * 13.0);
+	float dropout = hash(vec3(band, tick, 3.0));
+	float slip = step(0.975 - interference * 0.22, dropout);
+	float jitter = (hash(vec3(band, tick, 8.0)) - 0.5) * (0.018 + interference * 0.22);
+	VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(slip * jitter, 0.0, 0.0);
 }
 
 void fragment() {
-	vec2 pixel = floor(UV * vec2(145.0, 112.0));
-	vec2 point = pixel / vec2(145.0, 112.0) * 2.0 - 1.0;
-	float noise = hash(pixel + vec2(floor(TIME * 16.0), 0.0));
-	float row_noise = hash(vec2(floor(pixel.y * 0.45), floor(TIME * 9.0)));
-	float drop = step(0.965 - interference * 0.15, row_noise);
-	point.x += drop * (row_noise - 0.85) * sin(TIME * 15.0);
-	float bow = awaiting_move ? 0.63 + sin(TIME * 1.8) * 0.24 : 0.13;
-	float edge = portrait(point, bow);
-	float scan = fract(point.y * 0.5 - TIME * (awaiting_move ? 0.28 : 0.095));
-	float sweep = pow(scan, 18.0);
+	vec3 cell = floor(sample_position * vec3(300.0, 445.0, 260.0));
+	float tick = floor(TIME * 18.0);
+	float grain = hash(cell + vec3(tick, 0.0, 0.0));
+	float line = hash(vec3(0.0, floor(sample_position.y * 82.0), tick));
+	float rim = 1.0 - abs(dot(normalize(NORMAL), VIEW));
+	float tear = smoothstep(0.54, 0.97, rim) * (0.60 + interference * 0.26);
+	float speckle = 0.40 + grain * 0.86;
+	float sweep = pow(fract(sample_position.y * 0.72 - TIME * 0.17), 22.0);
 
-	// A dark human outline with a bright sync edge, scan lines and tracking snow.
-	float stripes = mod(pixel.y, 3.0) == 0.0 ? 0.48 : 1.0;
-	float rim = exp(-abs(edge + 0.012) * 24.0);
-	float fade = 1.0 - smoothstep(0.54, 0.96, point.y);
-	vec3 color = vec3(0.03, 0.10, 0.11) + vec3(0.17, 0.64, 0.59) *
-		(rim * 0.86 + noise * 0.30 + drop * 0.35 + sweep * 0.58) * stripes;
-	float signal = (1.0 - smoothstep(-0.015, 0.09, edge)) * fade;
-	float snow = step(0.982, noise) * (1.0 - smoothstep(0.0, 0.26, edge)) * fade;
-
-	ALBEDO = color;
-	ALPHA = max(signal * (0.48 + stripes * 0.46), snow * 0.62);
+	// The lamp and room lights shape the volume. Static modulates its surface,
+	// with small gaps at grazing angles like a damaged broadcast.
+	ALBEDO = surface_color.rgb * speckle * (0.67 + line * 0.53 + sweep * 0.50);
+	ROUGHNESS = 0.92;
+	ALPHA = step(tear, grain);
+	ALPHA_SCISSOR_THRESHOLD = 0.5;
 }
