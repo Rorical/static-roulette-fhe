@@ -34,3 +34,26 @@ func test_estimate_expiry_holds_contact_until_explicit_clear() -> void:
 	check(progress.apply(_packet("clear", 14000, 0), 14000, 13000), "the bridge can end an overrun")
 	check_equal(progress.stage, "", "the relay is clear")
 	check(not progress.apply(_packet("rx", 13000, 8000), 14000, 13000), "late work cannot reopen a cleared relay")
+
+
+func test_recovered_stage_uses_submission_time_and_sequence_independently() -> void:
+	var progress := TransportProgress.new()
+	progress.bind("pve", GAME)
+	var peer := _packet("peer", 30_000, 15_000, 1)
+	peer.sequence = 1
+	var recovered := _packet("rx", 1000, 8000, 1)
+	recovered.sequence = 2
+	check(progress.apply(peer, 30_000, 1000), "peer stage arrives first")
+	check(progress.apply(recovered, 30_000, 1000), "later packet can carry an earlier start")
+	check_equal(progress.elapsed_ms(1000), 29_000, "recovery keeps the journal age")
+	check(progress.overdue(1000), "the recovered stage is already overdue")
+	check(not progress.apply(peer, 31_000, 2000), "reordered LINE cannot replace recovered RX")
+
+
+func test_fractional_estimate_and_overdue_use_the_same_display_second() -> void:
+	var progress := TransportProgress.new()
+	progress.bind("pve", GAME)
+	progress.apply(_packet("tx", 1000, 1500), 1000, 0)
+	check_equal(progress.estimate_seconds(), 2, "fractional TX estimate rounds up")
+	check(not progress.overdue(1999), "the lamp stays green at 01/02")
+	check(progress.overdue(2000), "the lamp turns amber at 02/02")

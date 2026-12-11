@@ -185,11 +185,13 @@ func has_transport() -> bool:
 	return not _transport.stage.is_empty()
 
 
-func finish_transport(command: String, failed: bool) -> void:
+func finish_transport(command: String, error: String) -> void:
 	if command not in ["play", "useItem", "resume", "observe", "recover", "connectWallet", "fund",
 		"startPve", "startGame", "enterQueue", "cancelQueue", "createPrivate", "joinPrivate"]:
 		return
-	if failed or (command in ["play", "useItem"] and _transport.stage == "tx"):
+	var failed := not error.is_empty()
+	var transaction_pending := error == "ERR_TX_PENDING" and _transport.stage in ["block", "rx"]
+	if (failed and not transaction_pending) or (command in ["play", "useItem"] and _transport.stage == "tx"):
 		_transport.clear()
 		_refresh_transport(false)
 	if failed:
@@ -212,7 +214,7 @@ func _refresh_transport(click: bool) -> void:
 
 func _draw_transport(ticks: int) -> void:
 	_readout.show_progress(_transport.stage, _transport.side != _local_seat,
-		_transport.elapsed_ms(ticks), _transport.expected_ms, _transport.overdue(ticks), ticks)
+		_transport.elapsed_ms(ticks), _transport.estimate_seconds(), _transport.overdue(ticks), ticks)
 
 
 func _process(_delta: float) -> void:

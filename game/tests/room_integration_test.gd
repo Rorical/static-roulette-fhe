@@ -616,3 +616,79 @@ func test_local_item_lifts_without_applying_its_effect() -> void:
 	await _frames()
 	check_equal(prop.position.y, 0.0, "a failed commitment returns the knob to the tray")
 	await _unmount()
+
+
+class TransportSounds extends DuelSounds:
+	var transport_active := false
+
+	func set_transport(active: bool, _from_far_seat: bool) -> void:
+		transport_active = active
+
+
+func test_confirmed_item_recovery_clears_the_readout_audio_and_input_lock() -> void:
+	_mount()
+	var sounds := TransportSounds.new()
+	_room.add_child(sounds)
+	_director.sounds = sounds
+	_wallet()
+	_bridge.complete("resume")
+	await _frames()
+	_lobby._request("resume")
+	_identity("pve", 0)
+	_state("pve", 0, 2, true, [], false, {"amplified": true})
+	_transport("block")
+	await _animate(4.2)
+	check_equal(_director._readout._code.text, "BLK", "journal recovery lights BLK")
+	check(sounds.transport_active, "the motor runs during journal recovery")
+
+	# Applying the earlier receipt hits the same cached head. Only the
+	# progress completion and resume idle are sent to the room.
+	_transport("clear")
+	_bridge.complete("resume")
+	await _frames()
+	check(_director._desk_has_input, "the ready snapshot takes input after resume completes")
+	check_equal(_director._readout._code.text, "—", "the cached head extinguishes BLK")
+	check(not sounds.transport_active, "the motor stops when the relay clears")
+	await _unmount()
+
+
+func test_resume_keeps_the_overdue_readout_for_a_still_pending_transaction() -> void:
+	_mount()
+	_wallet()
+	_bridge.complete("resume")
+	await _frames()
+	_lobby._request("resume")
+	_identity("pve", 0)
+	_state("pve", 0)
+	_transport("block", 28_000)
+	_bridge.fail("recover", "ERR_TX_PENDING")
+	_bridge.complete("resume")
+	await _animate(4.2)
+	check_equal(_director._readout._code.text, "BLK", "unmined journal entries keep the readout after resume")
+	check(_director._transport.elapsed_ms(Time.get_ticks_msec()) >= 28_000, "wait age comes from the journal")
+	check(_director._transport.overdue(Time.get_ticks_msec()), "the resumed stage flashes overdue")
+	check(not _director._desk_has_input, "an unresolved write continues to hold input")
+	await _unmount()
+
+
+func test_successful_observation_releases_a_transient_observer_error() -> void:
+	_mount()
+	_wallet()
+	_bridge.complete("resume")
+	await _frames()
+	_lobby._request("resume")
+	_identity("pvp", 0)
+	_state("pvp", 1, 2, true, [], false, {"pending": 2, "deadline": 0})
+	_bridge.complete("resume")
+	_transport("peer", 0, 1, "pvp")
+	await _animate(4.2)
+	_bridge.fail("observe")
+	await _frames()
+	check(not _director.has_transport(), "a failed observer clears the contact")
+
+	_transport("peer", 0, 1, "pvp")
+	_bridge.complete("observe")
+	await _frames()
+	check_equal(_director._readout._code.text, "LINE", "the same pending turn can restore LINE")
+	check(_lobby._session.recovery_error.is_empty(), "a successful observation releases its error")
+	await _unmount()

@@ -20,6 +20,7 @@ export interface PendingTransaction {
   game?: { contract: string; id: string; pendingSeed?: string };
   signed?: string;
   walletRequest?: { id: string; payment: WalletPayment; afterBlock: number };
+  submittedAt?: number;
   unseenSince?: number;
 }
 
@@ -131,6 +132,8 @@ export class TransactionJournal {
     ]);
     if (transaction && (pending.nonce !== transaction.nonce || pending.unseenSince !== undefined)) {
       pending.nonce = transaction.nonce;
+      // Older entries used the first visibility attempt as their only timestamp.
+      pending.submittedAt ??= pending.unseenSince;
       delete pending.unseenSince;
       this.record(pending);
     }

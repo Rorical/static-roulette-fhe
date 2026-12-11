@@ -18,6 +18,10 @@ function decimal(value: string | number, maximum: bigint, minimum = 0n): bigint 
   return input;
 }
 
+function transactionPending(error: unknown): boolean {
+  return error instanceof InterfaceError && error.message === "ERR_TX_PENDING";
+}
+
 function gameReference(id: string): bigint {
   if (typeof id !== "string") throw new InterfaceError("ERR_INPUT");
   return decimal(id, MAX_GAME_ID, 1n);
@@ -29,6 +33,7 @@ export function createBridge() {
   let commandRunning = false;
   let background: Promise<void> | undefined;
   let walletChanged = false;
+  let failedObservationGeneration: number | undefined;
   let nextLeaderboardRequest = 0;
   const emit = (message: object) => messages.push(JSON.stringify(message));
   const base = new URL(import.meta.env.BASE_URL, location.href);
@@ -114,7 +119,7 @@ export function createBridge() {
             await chain.prepare();
             await chain.resume(resumeMode);
           } catch (error) {
-            if (chain.walletGeneration === generation) chain.resetProgress();
+            if (chain.walletGeneration === generation) chain.resetProgress(transactionPending(error));
             report("recover", error);
           }
         });
@@ -142,7 +147,9 @@ export function createBridge() {
     })().then(() => emit({ type: "idle", command })).catch((error: unknown) => {
       const advancesDesk = ["play", "useItem", "resume", "connectWallet", "fund",
         "startPve", "startGame", "enterQueue", "cancelQueue", "createPrivate", "joinPrivate"].includes(command);
-      if (advancesDesk && (!accountBound || session?.walletGeneration === generationAtDispatch)) session?.resetProgress();
+      if (advancesDesk && (!accountBound || session?.walletGeneration === generationAtDispatch)) {
+        session?.resetProgress(transactionPending(error));
+      }
       report(command, error);
     }).finally(() => { commandRunning = false; });
   }
@@ -162,6 +169,7 @@ export function createBridge() {
     messages.splice(0, messages.length, ...completions);
     session?.invalidateWallet();
     walletChanged = true;
+    failedObservationGeneration = undefined;
   };
   const injected = injectedWallet();
   injected?.on?.("accountsChanged", onWalletChange);
@@ -179,9 +187,16 @@ export function createBridge() {
         await chain.connect(false);
         await chain.resume(undefined, false);
       }
-      if (await chain.observe()) emit({ type: "idle", command: "observe" });
+      const progressed = await chain.observe();
+      if (progressed || failedObservationGeneration === chain.walletGeneration) {
+        failedObservationGeneration = undefined;
+        emit({ type: "idle", command: "observe" });
+      }
     }).then(() => {}).catch((error: unknown) => {
-      if (chain.walletGeneration === generation) chain.resetProgress();
+      if (chain.walletGeneration === generation) {
+        failedObservationGeneration = generation;
+        chain.resetProgress(transactionPending(error));
+      }
       report("observe", error);
     }).finally(() => { background = undefined; });
   }, 1_500);

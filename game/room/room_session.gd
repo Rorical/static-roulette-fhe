@@ -122,7 +122,7 @@ func _receive(message: Dictionary) -> void:
 		"idle", "error":
 			var command: String = message.command
 			if command == _pending or command in ["observe", "settle", "recover"]:
-				_director.finish_transport(command, message.type == "error")
+				_director.finish_transport(command, message.message if message.type == "error" else "")
 			if command == _pending:
 				origin = _origin
 				_pending = ""

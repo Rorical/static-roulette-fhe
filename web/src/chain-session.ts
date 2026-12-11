@@ -243,8 +243,8 @@ export class ChainSession {
     if (progress && this.funded(player)) await game?.progress();
   }
 
-  resetProgress(): void {
-    if (this.player) this.selected(this.player)?.resetProgress();
+  resetProgress(keepPendingTransaction: boolean): void {
+    if (this.player) this.selected(this.player)?.resetProgress(keepPendingTransaction);
   }
 
   async observe(): Promise<boolean | undefined> {

@@ -20,6 +20,7 @@ var won := false
 var wallet_request: Dictionary = {}
 var needs_funds := false
 var recovery_error := ""
+var _recovery_command := ""
 var pve_progress_pending := false
 var tx_hash := ""
 var pending := ""
@@ -187,6 +188,7 @@ func _clear_desk() -> void:
 	_restore_verdict = false
 	error = ""
 	recovery_error = ""
+	_recovery_command = ""
 	pve_progress_pending = false
 	page = Page.INVITE if not invite_id.is_empty() else Page.MODES
 	desk_cleared.emit()
@@ -226,6 +228,10 @@ func _receive_completion(message: Dictionary) -> bool:
 	if failed and message.requestId != null:
 		return false
 	var command: String = message.command
+	if not failed and command == "observe" and _recovery_command == "observe" and not recovery_error.is_empty():
+		recovery_error = ""
+		_recovery_command = ""
+		return true
 	if failed and command == "copyInvite":
 		if _copy_scope.is_empty():
 			return false
@@ -241,6 +247,7 @@ func _receive_completion(message: Dictionary) -> bool:
 			if message.message == "ERR_WALLET_CHANGED" or (command != "boot" and not wallet.get("connected", false)):
 				return false
 			recovery_error = message.message
+			_recovery_command = command
 			needs_funds = needs_funds or message.needsFunds
 			if command == "recover" and pending == "resume":
 				_pending_scope.recovery_failed = true
@@ -256,6 +263,7 @@ func _receive_completion(message: Dictionary) -> bool:
 		if current and (command != "cancelQueue" or queue.get("status") == "waiting"):
 			if page == Page.DUEL and command in ["startPve", "resume"]:
 				recovery_error = message.message
+				_recovery_command = command
 			else:
 				error = message.message
 			needs_funds = needs_funds or message.needsFunds

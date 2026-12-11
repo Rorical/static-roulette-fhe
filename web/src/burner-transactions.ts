@@ -28,7 +28,7 @@ export class BurnerTransactions {
   async submit(
     duel: Contract, intent: BurnerIntent, args: unknown[], gasLimit: bigint, block: FeeBlock,
     game: NonNullable<PendingTransaction["game"]>,
-    onBroadcast?: () => void,
+    onBroadcast?: (submittedAt: number) => void,
   ): Promise<TransactionReceipt | null> {
     const started = performance.now();
     const [request, nonce, fees] = await Promise.all([
@@ -41,9 +41,10 @@ export class BurnerTransactions {
     const signed = await this.burner.signTransaction({
       ...request, nonce, chainId: SEPOLIA_ID, type: 2, gasLimit, maxFeePerGas, maxPriorityFeePerGas,
     });
+    const submittedAt = Date.now();
     const pending = {
       hash: keccak256(signed), sender: this.burner.address, nonce,
-      intent, game, signed, unseenSince: Date.now(),
+      intent, game, signed, submittedAt, unseenSince: submittedAt,
     };
     // Persist the signed hash before broadcast, even if the RPC reply is lost.
     this.journal.record(pending);
@@ -51,7 +52,7 @@ export class BurnerTransactions {
     let nonceError = false;
     try {
       await timed(intent + ".broadcast", this.journal.broadcast(signed, pending.hash));
-      onBroadcast?.();
+      onBroadcast?.(submittedAt);
     } catch (error) {
       nonceError = isNonceError(error);
       if (nonceError) this.invalidateNonce();
