@@ -10,7 +10,7 @@ class RelayerError extends Error {
 
 export class Decryption {
   private worker?: Worker;
-  private acl?: string;
+  private initialization?: Promise<string>;
   private session?: { signature: string; expires: number };
   private readonly known = new Map<string, boolean>();
   private readonly published = new Map<string, Operations["public"]["output"]>();
@@ -35,11 +35,20 @@ export class Decryption {
     return result;
   }
 
-  async aclAddress(): Promise<string> {
-    if (this.acl) return this.acl;
+  warm(): void {
+    void this.aclAddress().catch(() => { /* The next decrypt can retry startup. */ });
+  }
+
+  aclAddress(): Promise<string> {
+    return this.initialization ??= this.initialize().catch(() => {
+      this.initialization = undefined;
+      throw new InterfaceError("ERR_RELAYER");
+    });
+  }
+
+  private async initialize(): Promise<string> {
     this.worker = new Worker(new URL("./decryption-worker.ts", import.meta.url), { type: "module" });
-    this.acl = await this.call("initialize", { rpc: this.rpc, contract: this.contract, player: this.burner.address });
-    return this.acl;
+    return this.call("initialize", { rpc: this.rpc, contract: this.contract, player: this.burner.address });
   }
 
   async privateValues(handles: Handle[]): Promise<ReadonlyMap<string, boolean>> {
@@ -78,7 +87,7 @@ export class Decryption {
       if (method === "initialize" || !(error instanceof RelayerError) || !error.retryable) {
         worker.terminate();
         this.worker = undefined;
-        this.acl = undefined;
+        if (method !== "initialize") this.initialization = undefined;
         this.session = undefined;
       }
       if (error instanceof RelayerError && (method === "initialize" || !error.retryable)) {

@@ -1,3 +1,7 @@
+import type { Result } from "ethers";
+
+export const SEPOLIA_ID = 11155111n;
+
 export const duelAbi = [
   "function startGame() returns (uint256 gameId)",
   "function useItem(uint256 gameId, uint8 item)",
@@ -39,6 +43,27 @@ export interface GameView {
   overwriteUsed: number;
   pending: number;
   pendingHandle: string;
+}
+
+export function toView(state: Result): GameView {
+  return {
+    status: Number(state.status),
+    winner: Number(state.winner),
+    activeSide: Number(state.activeSide),
+    roundNumber: Number(state.roundNumber),
+    overloaded: state.overloaded,
+    amplified: state.amplified,
+    sanity: state.sanity.map(Number),
+    jammed: [...state.jammed],
+    items: state.items.map((items: Result) => items.map(Number)),
+    tapeCount: Number(state.tapeCount),
+    contaminatedCount: Number(state.contaminatedCount),
+    head: Number(state.head),
+    knownMask: state.knownMask.map(Number),
+    overwriteUsed: Number(state.overwriteUsed),
+    pending: Number(state.pending),
+    pendingHandle: state.pendingHandle,
+  };
 }
 
 export interface TapeKnowledge {

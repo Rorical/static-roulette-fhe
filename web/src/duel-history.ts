@@ -3,7 +3,6 @@ import type { DuelEvent, GameView } from "./contract";
 import type { Decryption } from "./decryption";
 import type { Handle } from "./decryption-worker";
 
-export const REPLAY_BLOCKS = 32;
 const HISTORY_BLOCKS = 128;
 const SPENT_EVENTS = ["TapePlayed", "TapeEjected"];
 
@@ -46,7 +45,7 @@ export class DuelHistory {
 
   async decode(logs: Log[], decryption = this.decryption): Promise<DuelEvent[]> {
     const events: DuelEvent[] = [];
-    for (const log of logs) {
+    for (const log of [...logs].sort((a, b) => a.blockNumber - b.blockNumber || a.index - b.index)) {
       const parsed = this.duel.interface.parseLog(log);
       if (!parsed) continue;
       const data: DuelEvent["data"] = {};

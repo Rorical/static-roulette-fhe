@@ -2,6 +2,7 @@ import {
   createInstance, initSDK, SepoliaConfig, type FhevmInstance,
   type KmsUserDecryptEIP712Type, type UserDecryptResults,
 } from "@zama-fhe/relayer-sdk/web";
+import { FetchRequest, JsonRpcProvider, toQuantity } from "ethers";
 
 export type Handle = `0x${string}`;
 
@@ -28,7 +29,20 @@ async function execute(request: Request) {
     case "initialize":
       ({ contract, player } = request.input);
       await initSDK({ thread: 0 });
-      sdk = await createInstance({ ...SepoliaConfig, network: request.input.rpc });
+      {
+        const rpc = new FetchRequest(request.input.rpc);
+        rpc.timeout = 30_000;
+        const provider = new JsonRpcProvider(rpc, SepoliaConfig.chainId, { staticNetwork: true });
+        sdk = await createInstance({
+          ...SepoliaConfig,
+          network: {
+            // ChainSession verifies the configured endpoint before starting the worker.
+            request: ({ method, params }) => method === "eth_chainId"
+              ? Promise.resolve(toQuantity(SepoliaConfig.chainId))
+              : provider.send(method, params ?? []),
+          },
+        });
+      }
       return SepoliaConfig.aclContractAddress;
     case "public": {
       const handle = request.input;
