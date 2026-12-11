@@ -218,5 +218,17 @@ msgstr "— — —"
 msgid "LOBBY_ACCEPTED"
 msgstr "Stake accepted · %s CHIP"
 
-msgid "LOBBY_INVITE_TAKEN"
-msgstr "That seat is taken"
+msgid "LOBBY_STAKE_SEALED"
+msgstr "Stake sealed"
+
+msgid "LOBBY_ID_END"
+msgstr "Game ID ends in %s"
+
+msgid "LOBBY_TX_HASH"
+msgstr "Transaction hash"
+
+msgid "LOBBY_RECOVER"
+msgstr "Recover Request"
+
+msgid "LOBBY_SYNC"
+msgstr "Sync Desk"

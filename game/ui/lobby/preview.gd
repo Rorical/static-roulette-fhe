@@ -13,6 +13,9 @@ var _lobby: WagerLobby
 var _bridge := MockBridge.new()
 var _duel: Duel
 var _playing := false
+var _accepts_input := false
+var _desk_token := -1
+var _seat := -1
 
 
 func _ready() -> void:
@@ -36,16 +39,16 @@ func _ready() -> void:
 	_room.get_node("Instruments").add_child(_lobby)
 
 	_lobby.command_requested.connect(_bridge.dispatch)
-	_lobby.match_started.connect(_begin)
+	_lobby.desk_changed.connect(_begin)
+	_lobby.desk_cleared.connect(_clear_desk)
 	_lobby.lobby_returned.connect(_return_to_lobby)
-	_bridge.message_received.connect(_lobby.receive_message)
-	_bridge.duel_finished.connect(_lobby.show_result)
+	_bridge.message_received.connect(_receive_packet)
 	add_child(_room)
+	_bridge.invite_id = invite_id
 	add_child(_bridge)
 	_desk.action_chosen.connect(_play)
 	get_viewport().size_changed.connect(_frame_room)
 	_frame_room()
-	_lobby.open_lobby(invite_id)
 
 
 func _frame_room() -> void:
@@ -54,28 +57,54 @@ func _frame_room() -> void:
 	_camera.fov = 84.0 if portrait else 88.0
 
 
-func _begin(_match_info: Dictionary) -> void:
+func _begin(match_info: Dictionary, token: int) -> void:
+	_accepts_input = match_info.sessionReady and not match_info.terminal
+	_seat = match_info.seat
+	if token == _desk_token:
+		_desk.show_duel(_duel, _accepts_input and not _playing)
+		return
+	_desk_token = token
 	_duel = Duel.new(0, false)
+	if match_info.terminal:
+		_desk.show_duel(_duel, false)
+		return
 	_duel.round_number = 1
 	_duel.tapes = [Tape.new(Tape.Kind.CONTAMINATED)]
 	_desk.set_out_round(_duel, 1)
 	_desk.hide_markings()
-	_desk.show_duel(_duel, true)
+	_desk.show_duel(_duel, _accepts_input)
 
 
 func _play(action: DuelAction) -> void:
-	if _playing or _duel == null:
+	if _playing or not _accepts_input:
 		return
+	var token := _desk_token
 	_playing = true
 	_desk.show_duel(_duel, false)
 	var through_speaker := action.kind == DuelAction.Kind.PLAY_TO_SPEAKER
 	var tape := _duel.tapes.pop_front() as Tape
 	await _desk.play_action(action, Desk.PLAYER_SIDE, tape, Desk.NO_ITEM)
+	if token != _desk_token:
+		return
 	_desk.show_duel(_duel, false)
 	_bridge.dispatch("play", [through_speaker])
 
 
-func _return_to_lobby() -> void:
-	_bridge.leave_match()
+func _receive_packet(message: Dictionary) -> void:
+	_lobby.receive_message(message)
+	if message.type == "state" and int(message.view.status) == 2:
+		var token := _lobby.desk_token_for(message.mode, message.gameId)
+		_lobby.show_result(token, int(message.view.winner) == _seat)
+
+
+func _clear_desk() -> void:
+	if _duel != null:
+		_desk.show_duel(_duel, false)
+	_desk_token = -1
+	_accepts_input = false
 	_playing = false
 	_duel = null
+
+
+func _return_to_lobby() -> void:
+	_bridge.leave_match()

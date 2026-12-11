@@ -218,5 +218,17 @@ msgstr "— — —"
 msgid "LOBBY_ACCEPTED"
 msgstr "实际押注 · %s CHIP"
 
-msgid "LOBBY_INVITE_TAKEN"
-msgstr "座位已被占用"
+msgid "LOBBY_STAKE_SEALED"
+msgstr "押注已封存"
+
+msgid "LOBBY_ID_END"
+msgstr "对局编号尾号 %s"
+
+msgid "LOBBY_TX_HASH"
+msgstr "交易哈希"
+
+msgid "LOBBY_RECOVER"
+msgstr "恢复请求"
+
+msgid "LOBBY_SYNC"
+msgstr "同步牌桌"

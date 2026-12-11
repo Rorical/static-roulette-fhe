@@ -11,6 +11,15 @@ var _face := VBoxContainer.new()
 var _glass := VBoxContainer.new()
 var _keys := HBoxContainer.new()
 var _selector: HBoxContainer
+var _utilities := HBoxContainer.new()
+var _recovery_key: Button
+var _hash_input: LineEdit
+var _invite_tail: Label
+var _entry_name := ""
+var _focus_name := ""
+var _caret := 0
+var _selection := Vector2i(-1, -1)
+var _step_keys: Array[Button] = []
 var _status := Label.new()
 var _signal_active := false
 var _action: Button
@@ -30,6 +39,9 @@ func _ready() -> void:
 	_glass.add_theme_constant_override("separation", 7)
 	_face.add_child(_keys)
 	_keys.add_theme_constant_override("separation", 6)
+	_face.add_child(_utilities)
+	_utilities.add_theme_constant_override("separation", 6)
+	_utilities.hide()
 	_face.add_child(_status)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -48,14 +60,22 @@ func _draw() -> void:
 
 
 func clear_face() -> void:
-	for subpanel in [_glass, _keys]:
+	_focus_name = ""
+	_remember_focus(_input, _entry_name)
+	_remember_focus(_hash_input, "hash")
+	for subpanel in [_glass, _keys, _utilities]:
 		for control in subpanel.get_children():
 			subpanel.remove_child(control)
 			control.queue_free()
 	_action = null
 	_input = null
+	_hash_input = null
+	_invite_tail = null
+	_recovery_key = null
+	_step_keys.clear()
 	_selector = null
 	_tiers.clear()
+	_utilities.hide()
 	_status.hide()
 
 
@@ -108,12 +128,13 @@ func reels(value: String, edit: Callable, step: Callable) -> void:
 	_input = _entry(value, edit)
 	_input.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
-	_input.max_length = 11
+	_entry_name = "stake"
 	row.add_child(_input)
 	var plus := _button("+", step.bind(10), false, false)
 	plus.custom_minimum_size.x = 46
 	plus.accessibility_name = tr("LOBBY_RAISE")
 	row.add_child(plus)
+	_step_keys.assign([minus, plus])
 
 
 func invite_input(game_id: String, edit: Callable) -> void:
@@ -121,6 +142,63 @@ func invite_input(game_id: String, edit: Callable) -> void:
 	_input.placeholder_text = tr("LOBBY_GAME_ID")
 	_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	_glass.add_child(_input)
+	_entry_name = "invite"
+	_invite_tail = _label("", 14, FAINT)
+	_glass.add_child(_invite_tail)
+	show_invite_tail(game_id)
+
+
+func show_invite_tail(game_id: String) -> void:
+	_invite_tail.visible = game_id.length() > 22 and game_id.length() <= 78 and game_id.is_valid_int()
+	if _invite_tail.visible:
+		_invite_tail.text = tr("LOBBY_ID_END") % game_id.right(8)
+
+
+func recovery(hash_text: String, edit: Callable) -> void:
+	_hash_input = _entry(hash_text, edit)
+	_hash_input.placeholder_text = tr("LOBBY_TX_HASH")
+	_glass.add_child(_hash_input)
+
+
+func utility(text: String, callback: Callable, disabled: bool) -> void:
+	var button := _button(text, callback, false, disabled)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_utilities.add_child(button)
+	_utilities.show()
+	if text == "LOBBY_RECOVER":
+		_recovery_key = button
+
+
+func set_utility_disabled(disabled: bool) -> void:
+	_recovery_key.disabled = disabled
+
+
+func lock_entries(locked: bool) -> void:
+	for entry in [_input, _hash_input]:
+		if entry != null:
+			entry.editable = not locked
+	for button in _tiers + _step_keys:
+		button.disabled = locked
+
+
+func _remember_focus(entry: LineEdit, entry_name: String) -> void:
+	if entry == null or not entry.has_focus():
+		return
+	_focus_name = entry_name
+	_caret = entry.caret_column
+	_selection = Vector2i(entry.get_selection_from_column(), entry.get_selection_to_column())
+
+
+func restore_entry_focus() -> void:
+	var entry := _hash_input if _focus_name == "hash" else _input
+	if _focus_name.is_empty() or entry == null or not entry.editable:
+		return
+	if _focus_name != "hash" and _focus_name != _entry_name:
+		return
+	entry.grab_focus()
+	entry.caret_column = _caret
+	if _selection.x >= 0:
+		entry.select(_selection.x, _selection.y)
 
 
 func amount_receipt(stake: String) -> void:
