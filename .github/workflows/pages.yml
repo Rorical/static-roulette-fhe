@@ -63,9 +63,17 @@ jobs:
         env:
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
           VITE_STATIC_ROULETTE_ADDRESS: ${{ vars.VITE_STATIC_ROULETTE_ADDRESS }}
+          VITE_STATIC_ROULETTE_ARENA_ADDRESS: ${{ vars.VITE_STATIC_ROULETTE_ARENA_ADDRESS }}
+          VITE_STATIC_CHIPS_ADDRESS: ${{ vars.VITE_STATIC_CHIPS_ADDRESS }}
+          VITE_STATIC_LEADERBOARD_ADDRESS: ${{ vars.VITE_STATIC_LEADERBOARD_ADDRESS }}
+          VITE_STATIC_ACHIEVEMENTS_ADDRESS: ${{ vars.VITE_STATIC_ACHIEVEMENTS_ADDRESS }}
           VITE_SEPOLIA_RPC_URL: ${{ secrets.VITE_SEPOLIA_RPC_URL }}
         run: |
           : "${VITE_STATIC_ROULETTE_ADDRESS:?Set the VITE_STATIC_ROULETTE_ADDRESS repository variable}"
+          : "${VITE_STATIC_ROULETTE_ARENA_ADDRESS:?Set the VITE_STATIC_ROULETTE_ARENA_ADDRESS repository variable}"
+          : "${VITE_STATIC_CHIPS_ADDRESS:?Set the VITE_STATIC_CHIPS_ADDRESS repository variable}"
+          : "${VITE_STATIC_LEADERBOARD_ADDRESS:?Set the VITE_STATIC_LEADERBOARD_ADDRESS repository variable}"
+          : "${VITE_STATIC_ACHIEVEMENTS_ADDRESS:?Set the VITE_STATIC_ACHIEVEMENTS_ADDRESS repository variable}"
           : "${VITE_SEPOLIA_RPC_URL:?Set the VITE_SEPOLIA_RPC_URL repository secret}"
           npm run build -- --base="${PAGES_BASE_PATH%/}/"
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
