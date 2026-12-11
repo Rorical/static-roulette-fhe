@@ -104,3 +104,109 @@ msgstr "监听耳机"
 
 msgid "ERR_BROWSER"
 msgstr "请在安全浏览器页面中打开游戏。"
+
+# board
+msgid "BOARD_TITLE"
+msgstr "排行榜"
+
+msgid "BOARD_PVE"
+msgstr "人机"
+
+msgid "BOARD_PVP"
+msgstr "对战"
+
+msgid "BOARD_ADDRESS"
+msgstr "地址"
+
+msgid "BOARD_WINS"
+msgstr "胜"
+
+msgid "BOARD_LOSSES"
+msgstr "负"
+
+msgid "BOARD_ELO"
+msgstr "积分"
+
+msgid "BOARD_STREAK"
+msgstr "连胜"
+
+msgid "BOARD_EMPTY"
+msgstr "暂无排名"
+
+msgid "BOARD_SCANNING"
+msgstr "调谐中…"
+
+msgid "BOARD_PREVIOUS"
+msgstr "上一页"
+
+msgid "BOARD_NEXT"
+msgstr "下一页"
+
+msgid "BOARD_CLOSE"
+msgstr "返回监听桌"
+
+msgid "BOARD_WALLET"
+msgstr "钱包"
+
+msgid "BOARD_OFFLINE"
+msgstr "未连接"
+
+msgid "BOARD_CONNECT"
+msgstr "连接钱包"
+
+msgid "BOARD_REVEAL"
+msgstr "显示余额"
+
+msgid "BOARD_FAUCET"
+msgstr "领取 1,000 CHIP"
+
+msgid "BOARD_FAUCET_WAIT"
+msgstr "领取冷却中"
+
+msgid "BOARD_APPROVE_PVE"
+msgstr "授权人机"
+
+msgid "BOARD_APPROVED_PVE"
+msgstr "人机已授权"
+
+msgid "BOARD_APPROVE_ARENA"
+msgstr "授权对战"
+
+msgid "BOARD_APPROVED_ARENA"
+msgstr "对战已授权"
+
+msgid "BOARD_YOU_RANK"
+msgstr "你的排名 #%d"
+
+msgid "BOARD_FUND"
+msgstr "充值会话"
+
+msgid "BOARD_FUNDED"
+msgstr "会话已充值"
+
+msgid "BOARD_WAITING"
+msgstr "处理中…"
+
+msgid "BOARD_COMMAND_FAILED"
+msgstr "操作失败"
+
+msgid "BOARD_LAST_ROLL"
+msgstr "上次随机结果"
+
+msgid "BOARD_SEED"
+msgstr "公开种子"
+
+msgid "BOARD_ROLL_START"
+msgstr "公开种子 · 开局"
+
+msgid "BOARD_ROLL_ITEM"
+msgstr "公开种子 · 道具"
+
+msgid "BOARD_ROLL_PLAY"
+msgstr "公开种子 · 播放"
+
+msgid "BOARD_ROLL_ENTITY"
+msgstr "公开种子 · 实体"
+
+msgid "BOARD_VERIFY"
+msgstr "Etherscan ↗"

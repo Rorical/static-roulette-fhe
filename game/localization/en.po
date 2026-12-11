@@ -104,3 +104,109 @@ msgstr "Monitoring headphones"
 
 msgid "ERR_BROWSER"
 msgstr "Open the game in a secure browser tab."
+
+# board
+msgid "BOARD_TITLE"
+msgstr "Leaderboard"
+
+msgid "BOARD_PVE"
+msgstr "PvE"
+
+msgid "BOARD_PVP"
+msgstr "PvP"
+
+msgid "BOARD_ADDRESS"
+msgstr "Address"
+
+msgid "BOARD_WINS"
+msgstr "Wins"
+
+msgid "BOARD_LOSSES"
+msgstr "Losses"
+
+msgid "BOARD_ELO"
+msgstr "Elo"
+
+msgid "BOARD_STREAK"
+msgstr "Streak"
+
+msgid "BOARD_EMPTY"
+msgstr "No players ranked"
+
+msgid "BOARD_SCANNING"
+msgstr "Tuning…"
+
+msgid "BOARD_PREVIOUS"
+msgstr "Previous page"
+
+msgid "BOARD_NEXT"
+msgstr "Next page"
+
+msgid "BOARD_CLOSE"
+msgstr "Return to desk"
+
+msgid "BOARD_WALLET"
+msgstr "Wallet"
+
+msgid "BOARD_OFFLINE"
+msgstr "Disconnected"
+
+msgid "BOARD_CONNECT"
+msgstr "Connect wallet"
+
+msgid "BOARD_REVEAL"
+msgstr "Reveal balance"
+
+msgid "BOARD_FAUCET"
+msgstr "Claim 1,000 CHIP"
+
+msgid "BOARD_FAUCET_WAIT"
+msgstr "Faucet on cooldown"
+
+msgid "BOARD_APPROVE_PVE"
+msgstr "Approve PvE"
+
+msgid "BOARD_APPROVED_PVE"
+msgstr "PvE approved"
+
+msgid "BOARD_APPROVE_ARENA"
+msgstr "Approve PvP"
+
+msgid "BOARD_APPROVED_ARENA"
+msgstr "PvP approved"
+
+msgid "BOARD_YOU_RANK"
+msgstr "You #%d"
+
+msgid "BOARD_FUND"
+msgstr "Fund session"
+
+msgid "BOARD_FUNDED"
+msgstr "Session funded"
+
+msgid "BOARD_WAITING"
+msgstr "Waiting…"
+
+msgid "BOARD_COMMAND_FAILED"
+msgstr "Command failed"
+
+msgid "BOARD_LAST_ROLL"
+msgstr "Last roll"
+
+msgid "BOARD_SEED"
+msgstr "Public seed"
+
+msgid "BOARD_ROLL_START"
+msgstr "Public seed · Deal"
+
+msgid "BOARD_ROLL_ITEM"
+msgstr "Public seed · Item"
+
+msgid "BOARD_ROLL_PLAY"
+msgstr "Public seed · Playback"
+
+msgid "BOARD_ROLL_ENTITY"
+msgstr "Public seed · Entity"
+
+msgid "BOARD_VERIFY"
+msgstr "Etherscan ↗"
