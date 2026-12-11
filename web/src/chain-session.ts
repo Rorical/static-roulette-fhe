@@ -40,6 +40,7 @@ interface Player {
   balanceCheckedAt?: number;
   fundingSeed?: string;
   expiryTimer?: ReturnType<typeof setTimeout>;
+  balanceRetry?: ReturnType<typeof setTimeout>;
   operator: { pve: boolean; arena: boolean };
 }
 
@@ -70,6 +71,10 @@ export class ChainSession {
     return this.player && this.selected(this.player)?.view;
   }
 
+  retryRolls(): void {
+    if (this.player) this.selected(this.player)?.retryRolls();
+  }
+
   get observing(): boolean {
     return this.player?.mode === "pvp" && this.player.games.pvp.observing;
   }
@@ -81,6 +86,7 @@ export class ChainSession {
     this.player = undefined;
     for (const game of Object.values(player.games)) game.dispose();
     clearTimeout(player.expiryTimer);
+    clearTimeout(player.balanceRetry);
     player.amounts.dispose();
     this.emitWallet();
     this.emit({ type: "session", funded: false, hasGame: false });
@@ -181,21 +187,22 @@ export class ChainSession {
     const { pending } = this.pendingWrite(this.player);
     if (pending && !pending.hash) {
       this.emit({ type: "walletRequest", id: this.requestId(pending), intent: pending.intent,
-        canIdentify: !!pending.walletRequest });
+        canIdentify: !!pending.walletRequest, providerOutstanding: MainWallet.isOutstanding(this.requestId(pending)) });
     }
   }
 
   async recoverWalletRequest(id: string, hash: string): Promise<void> {
+    if (MainWallet.isOutstanding(id)) throw new InterfaceError("ERR_WALLET_PENDING");
     const { journal } = this.pendingWrite(this.owner());
     await journal.identifyWalletRequest(id, hash);
     if (!await this.prepare()) throw new InterfaceError("ERR_TX_PENDING");
   }
 
   abandonWalletRequest(id: string): void {
-    const { journal, pending } = this.pendingWrite(this.owner());
+    const { pending } = this.pendingWrite(this.owner());
     if (!pending || pending.hash || this.requestId(pending) !== id) throw new InterfaceError("ERR_INPUT");
-    journal.discard();
-    this.emitWallet();
+    // EIP-1193 cannot confirm popup dismissal after a reload or from another tab.
+    throw new InterfaceError("ERR_WALLET_PENDING");
   }
 
   private superseded(player: Player, pending: PendingTransaction): boolean {
@@ -339,6 +346,16 @@ export class ChainSession {
       await this.resume("pve");
       return;
     }
+    if (expected !== 0n) {
+      const status = Number((await game.duel.getGame(expected)).status);
+      if (status !== Status.Playing && status !== Status.Finished && status !== Status.Abandoned) {
+        throw new InterfaceError("ERR_CHAIN");
+      }
+      if (status === Status.Playing && replacementId !== expected) {
+        await this.resume("pve");
+        return;
+      }
+    }
     await this.requireOperator(player, "pve");
     const { handle, proof } = await game.encryptStake(amount);
     // Recheck after proving the input. Another desk can commit a start during encryption.
@@ -441,22 +458,41 @@ export class ChainSession {
     }, game);
   }
 
-  private updateBalance(player: Player): void {
-    if (player.amounts.authorized) void this.refreshBalance(player, false).catch(() => {});
+  private updateBalance(player: Player, retry = false): void {
+    clearTimeout(player.balanceRetry);
+    if (!player.amounts.authorized) return;
+    const refresh = this.refreshBalance(player, false, retry);
+    // revealBalance clears the cached balance before its first network read.
+    if (retry) this.emitWallet();
+    void refresh.catch(() => {
+      if (retry) this.scheduleBalanceRetry(player);
+    });
+  }
+
+  private scheduleBalanceRetry(player: Player): void {
+    if (this.player !== player || !player.amounts.authorized) return;
+    clearTimeout(player.balanceRetry);
+    player.balanceRetry = setTimeout(() => this.updateBalance(player, true), 5_000);
   }
 
   async revealBalance(): Promise<void> {
     const player = this.owner();
-    await this.refreshBalance(player, true);
+    clearTimeout(player.balanceRetry);
     const game = this.selected(player);
+    try {
+      await this.refreshBalance(player, true);
+    } catch (error) {
+      if (game?.view?.status === Status.Finished) this.scheduleBalanceRetry(player);
+      throw error;
+    }
     if (game?.view) await this.revealGame(game, game.view, true);
   }
 
-  private async refreshBalance(player: Player, authorize: boolean): Promise<void> {
+  private async refreshBalance(player: Player, authorize: boolean, balanceOnly = false): Promise<void> {
     try {
       await player.amounts.revealBalance(authorize);
     } catch (error) {
-      if (this.player === player) this.sealGameAmounts(player);
+      if (!balanceOnly && this.player === player) this.sealGameAmounts(player);
       throw error;
     } finally {
       if (this.player === player) {
@@ -495,6 +531,7 @@ export class ChainSession {
     const id = game.id;
     const finished = view.status === Status.Finished;
     if (finished && !explicit) {
+      this.updateBalance(player, true);
       const won = view.owner[view.winner] === player.wallet.address;
       this.emit({ type: "payout", gameId: id.toString(), mode: game.mode, won, amount: null });
     }
@@ -503,7 +540,6 @@ export class ChainSession {
       const messages = await player.amounts.revealGame(game, view);
       if (!isCurrent() || !player.amounts.authorized) return;
       for (const message of messages) this.emit(message);
-      if (finished && !explicit) this.updateBalance(player);
     } catch (error) {
       if (isCurrent()) {
         this.emitWallet();
@@ -513,13 +549,14 @@ export class ChainSession {
     }
   }
 
-  async loadLeaderboard(offset: number, limit: number, mode: Mode = "pvp"): Promise<void> {
+  async loadLeaderboard(offset: number, limit: number, mode: Mode = "pvp", requestId = 0): Promise<void> {
+    const player = this.player;
+    const generation = this.generation;
     await this.configure();
     const block = await this.provider.getBlock("latest");
     if (!block) throw new InterfaceError("ERR_CHAIN");
-    const player = this.player;
     const page = await leaderboardPage(this.leaderboard, block.number, player?.wallet.address, offset, limit, mode);
-    if (this.player !== player) throw new InterfaceError("ERR_WALLET_CHANGED");
-    this.emit({ type: "leaderboard", mode, ...page });
+    if (this.generation !== generation) throw new InterfaceError("ERR_WALLET_CHANGED");
+    this.emit({ type: "leaderboard", requestId, mode, ...page });
   }
 }

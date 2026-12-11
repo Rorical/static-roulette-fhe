@@ -15,6 +15,12 @@ export function injectedWallet(): InjectedWallet | undefined {
 }
 
 export class MainWallet {
+  private static readonly outstanding = new Set<string>();
+
+  static isOutstanding(id: string): boolean {
+    return this.outstanding.has(id);
+  }
+
   constructor(
     readonly address: string,
     private readonly injected: InjectedWallet,
@@ -81,6 +87,7 @@ export class MainWallet {
     };
     this.journal.record(pending);
     // Keep tracking the injected provider after the UI deadline. The wallet allocates the nonce.
+    MainWallet.outstanding.add(id);
     const reply = Promise.resolve().then(() => this.injected.request({
       method: "eth_sendTransaction", params: [{ from: this.address, ...request }],
     })).then((hash: string) => {
@@ -100,7 +107,7 @@ export class MainWallet {
         throw error;
       }
       throw new InterfaceError("ERR_WALLET_PENDING");
-    });
+    }).finally(() => { MainWallet.outstanding.delete(id); });
     await withDeadline(reply, UNSEEN_WAIT, new InterfaceError("ERR_WALLET_PENDING"));
     const receipt = await this.journal.confirm(pending);
     if (receipt?.status !== 1) throw new InterfaceError("ERR_TX_FAILED");
