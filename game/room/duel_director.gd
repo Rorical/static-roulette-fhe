@@ -35,7 +35,9 @@ var _chain: ChainDuelSource
 var _controls: ChainControls
 var _messages: Array[Dictionary] = []
 var _replaying := false
-var _waiting := false
+var _pending_command := ""
+var _settling := false
+var _reset_queued := false
 var _waiting_stage := ""
 var _session_ready := false
 var _funded := false
@@ -201,10 +203,19 @@ func _fit_rematch_button() -> void:
 
 
 func _chain_command(command: String, arguments: Array = []) -> void:
+	if _chain_is_busy():
+		return
 	_chain_error = ""
-	_waiting = true
+	_pending_command = command
+	turn_clock.can_claim = false
+	turn_clock.cutoff_switch.update_lamp(false, 0.0)
 	rematch_button.disabled = true
+	_update_chain_desk()
 	chain_transport.call(command, arguments)
+
+
+func _chain_is_busy() -> bool:
+	return _reset_queued or _settling or not _pending_command.is_empty()
 
 
 func _call_web_bridge(command: String, arguments: Array) -> void:
@@ -212,9 +223,8 @@ func _call_web_bridge(command: String, arguments: Array) -> void:
 
 
 func _claim_timeout() -> void:
-	if _waiting or _replaying or not turn_clock.is_claim_available():
+	if _chain_is_busy() or _replaying or not _funded or not turn_clock.is_claim_available():
 		return
-	turn_clock.can_claim = false
 	sounds.play_button_click()
 	_chain_command("claimTimeout", [_chain.game_id])
 
@@ -222,25 +232,37 @@ func _claim_timeout() -> void:
 func _send_chain_action(action: DuelAction) -> void:
 	if _replaying or not _can_send_action():
 		return
-	_waiting = true
-	_update_chain_desk()
 	sounds.play_button_click()
 	if action.kind == DuelAction.Kind.USE_ITEM:
-		chain_transport.call("useItem", [int(action.item)])
+		_chain_command("useItem", [int(action.item)])
 	else:
-		chain_transport.call("play", [action.kind == DuelAction.Kind.PLAY_TO_SPEAKER])
+		_chain_command("play", [action.kind == DuelAction.Kind.PLAY_TO_SPEAKER])
 
 
 func receive_chain_message(message: Dictionary) -> void:
+	if message.type == "deskReset":
+		# Finish any tween already using desk props before replacing the rack.
+		# Retire the outgoing identity and its controls immediately.
+		_messages.assign(_messages.filter(_is_session_message))
+		_reset_queued = true
+		_chain.game_id = ""
+		_has_chain_game = false
+		_chain_error = ""
+		_settling = false
+		turn_clock.show_for_match(false)
+		result_panel.hide()
+		_controls.hide()
+		if not _replaying:
+			_update_chain_desk()
 	_messages.append(message)
 	if not _chain.is_pvp or not _is_current_chain_message(message):
 		return
-	# A pending receipt can arrive while an earlier action is still playing.
-	# Pause immediately while the cinematic queue catches up to that receipt.
-	if message.type == "clock" and message.deadline == null:
-		turn_clock.turn_open = false
-	elif message.type == "state" and int(message.view.pending) != 0:
-		turn_clock.turn_open = false
+	if message.type in ["state", "clock"] or (message.type == "match" and message.terminal):
+		turn_clock.revoke_turn()
+
+
+func _is_session_message(message: Dictionary) -> bool:
+	return message.type in ["wallet", "session", "idle", "error"]
 
 
 func _process(_delta: float) -> void:
@@ -264,21 +286,18 @@ func _replay_messages() -> void:
 		var message: Dictionary = _messages.pop_front()
 		match message.type:
 			"waiting":
-				_waiting = true
-				rematch_button.disabled = true
-				_waiting_stage = message.stage
-				_show_chain_wait(_waiting_stage)
+				_apply_chain_wait(message)
 			"state":
-				camera.release_focus()
-				_controls.hide()
 				await _replay_state(message)
-				if _waiting:
-					_show_chain_wait(_waiting_stage)
+			"deskReset":
+				_set_chain(ChainDuelSource.new())
+				_reset_queued = false
 			"match":
 				_apply_match(message)
 			"clock":
+				# The next state pairs the deadline with its actor and pending status.
 				if _chain.is_pvp and _is_current_chain_message(message):
-					turn_clock.deadline = message.deadline
+					turn_clock.revoke_turn()
 			"spent", "knowledge":
 				_apply_snapshot_labels(message)
 			"session":
@@ -287,19 +306,43 @@ func _replay_messages() -> void:
 				_has_chain_game = message.hasGame
 			"wallet":
 				_funded = message.sessionFunded
-			"idle":
-				_waiting = false
-			"error":
-				_waiting = false
-				_chain_error = message.message
-				if message.get("needsFunds", false):
-					_funded = false
+				if not message.connected:
+					_pending_command = ""
+					_session_ready = false
+			"idle", "error":
+				_complete_chain_command(message)
 	_replaying = false
-	if not _waiting:
+	if not _chain_is_busy():
 		camera.release_focus()
 		_show_chain_controls()
 	_refresh_pvp_presentation()
 	_update_chain_desk()
+
+
+func _apply_chain_wait(message: Dictionary) -> void:
+	var command: String = message.command
+	if command == "settle":
+		_settling = true
+	elif command.is_empty() or command != _pending_command:
+		return
+	rematch_button.disabled = true
+	_waiting_stage = message.stage
+	_show_chain_wait(_waiting_stage)
+
+
+func _complete_chain_command(message: Dictionary) -> void:
+	var command: String = message.command
+	var is_our_command := not _pending_command.is_empty() and command == _pending_command
+	var is_background_settlement := _settling and command in ["observe", "settle", "recover"]
+	if not is_our_command and not is_background_settlement:
+		return
+	if is_our_command:
+		_pending_command = ""
+	_settling = false
+	if message.type == "error":
+		_chain_error = message.message
+		if message.get("needsFunds", false):
+			_funded = false
 
 
 func _apply_match(message: Dictionary) -> void:
@@ -310,12 +353,16 @@ func _apply_match(message: Dictionary) -> void:
 	var same_seat := _is_current_chain_message(message) and _chain.desk_side(seat) == Desk.PLAYER_SIDE
 	if not same_seat:
 		_set_chain(ChainDuelSource.new(game_id, is_pvp, seat))
-	_chain.has_local_session = message.get("sessionReady", true)
+	_chain.has_local_session = message.sessionReady
+	if message.terminal:
+		turn_clock.revoke_turn()
 
 
 func _is_current_chain_message(message: Dictionary) -> bool:
+	if _chain.game_id.is_empty() or str(message.get("gameId", "")) != _chain.game_id:
+		return false
 	var mode := "pvp" if _chain.is_pvp else "pve"
-	return message.get("mode", mode) == mode and str(message.get("gameId", _chain.game_id)) == _chain.game_id
+	return message.get("mode", "") == mode
 
 
 func _set_chain(source: ChainDuelSource) -> void:
@@ -329,12 +376,12 @@ func _set_chain(source: ChainDuelSource) -> void:
 	turn_clock.show_for_match(_chain.is_pvp)
 	rematch_button.visible = not _chain.is_pvp
 	desk.restore_round(_chain.duel, _chain.round_tapes, true)
-	if _waiting:
+	if _chain_is_busy() and not _reset_queued:
 		_show_chain_wait(_waiting_stage)
 
 
 func _can_send_action() -> bool:
-	return not _waiting and _funded and _chain.has_local_session and _chain_error.is_empty() and _chain.can_act \
+	return not _chain_is_busy() and _funded and _chain.has_local_session and _chain_error.is_empty() and _chain.can_act \
 		and (not _chain.is_pvp or turn_clock.has_time_left())
 
 
@@ -346,10 +393,9 @@ func _update_chain_desk() -> void:
 func _refresh_pvp_presentation() -> void:
 	if not _chain.is_pvp:
 		return
-	var opponents_turn := _chain.has_open_turn and _chain.duel.active_side == Desk.ENTITY_SIDE
+	var opponents_turn := turn_clock.turn_open and _chain.duel.active_side == Desk.ENTITY_SIDE
 	entity.show_remote_wait(opponents_turn)
-	turn_clock.turn_open = _chain.has_open_turn
-	turn_clock.can_claim = opponents_turn and not _waiting
+	turn_clock.can_claim = opponents_turn and _funded and not _chain_is_busy() and _chain_error.is_empty()
 
 
 func _show_chain_wait(stage: String) -> void:
@@ -369,8 +415,9 @@ func _show_chain_wait(stage: String) -> void:
 
 func _show_chain_controls() -> void:
 	var funding_error := _chain_error in ["", "ERR_FUNDS", "ERR_NO_WALLET", "ERR_WALLET_CHAIN", "ERR_WALLET_CANCELLED"]
+	var expired_opponent := turn_clock.is_expired() and _chain.duel.active_side == Desk.ENTITY_SIDE
 	var needs_funding_control := not _chain.is_pvp or (_chain.can_act and _chain.has_local_session) \
-		or not _chain_error.is_empty()
+		or expired_opponent or not _chain_error.is_empty()
 	if _session_ready and not _funded and funding_error and needs_funding_control:
 		_controls.display(
 			_chain_error, "FUND", "fund",
@@ -386,34 +433,45 @@ func _show_chain_controls() -> void:
 
 
 func _replay_state(message: Dictionary) -> void:
-	if message.has("mode") and not _is_current_chain_message(message):
+	if not _is_current_chain_message(message):
 		return
-	if _chain.game_id != str(message.gameId):
-		_set_chain(ChainDuelSource.new(str(message.gameId)))
+	camera.release_focus()
+	_controls.hide()
 	if _chain.is_pvp:
 		entity.show_remote_wait(false)
-		if int(message.view.status) != 1 or int(message.view.pending) != 0:
-			turn_clock.turn_open = false
+		turn_clock.revoke_turn()
 	if message.spent != null:
 		var reveal := _chain.duel.round_number != int(message.view.roundNumber)
 		_chain.restore(message.view, message.knowledge, message.spent)
 		if reveal:
 			await _begin_round(_chain.duel, _chain.contaminated_count, _chain.round_tapes)
+		if _reset_queued:
+			return
 		desk.restore_round(_chain.duel, _chain.round_tapes, not reveal)
 	else:
 		for group: Array in ChainDuelSource.group_events(message.events):
 			await _replay_group(group, message)
+			if _reset_queued:
+				return
 		_chain.sync(message.view, message.knowledge)
 		desk.show_duel(_chain.duel, false)
 	beacon.is_active = _chain.duel.is_overloaded
+	if _chain.is_pvp and _chain.has_open_turn:
+		turn_clock.sync_turn(int(message.view.get("deadline", 0)), int(message.get("chainTime", 0)))
+		_settling = false
 	if _chain.duel.winner == Duel.NO_WINNER:
+		if _chain_is_busy():
+			_show_chain_wait(_waiting_stage)
 		return
+	_settling = false
 	if message.spent == null and _result_game != _chain.game_id:
-		await _finish_duel(_chain.duel)
-	else:
-		_show_result(_chain.duel)
+		await _wait(ROUND_END_SECONDS)
+		if _reset_queued:
+			return
+		sounds.play_result(_chain.duel.winner == Desk.PLAYER_SIDE)
+	_show_result(_chain.duel)
 	_result_game = _chain.game_id
-	rematch_button.disabled = _waiting
+	rematch_button.disabled = _chain_is_busy()
 
 
 func _apply_snapshot_labels(message: Dictionary) -> void:

@@ -13,7 +13,9 @@ const CUTOFF := Color("#ff865d")
 @export var wall_clock: Node3D
 @export var cutoff_switch: TimeoutSwitch
 
-var deadline: Variant
+var deadline := 0
+var _chain_time := 0
+var _synchronized_at := 0
 var turn_open := false
 var can_claim := false
 
@@ -32,9 +34,9 @@ func _ready() -> void:
 
 
 func show_for_match(is_pvp: bool) -> void:
-	deadline = null
-	turn_open = false
-	can_claim = false
+	deadline = 0
+	_chain_time = 0
+	revoke_turn()
 	visible = is_pvp
 	set_process(is_pvp)
 	cutoff_switch.show_for_match(is_pvp)
@@ -42,16 +44,34 @@ func show_for_match(is_pvp: bool) -> void:
 	_sweep.rotation.z = 0.0 if is_pvp else _rest_angle
 
 
+## Deadline, block time, pending status and actor must come from one state.
+func sync_turn(turn_deadline: int, chain_time: int) -> void:
+	deadline = turn_deadline
+	_chain_time = chain_time
+	_synchronized_at = Time.get_ticks_msec()
+	turn_open = deadline > 0 and _chain_time > 0
+
+
+func revoke_turn() -> void:
+	turn_open = false
+	can_claim = false
+	cutoff_switch.update_lamp(false, 0.0)
+
+
 func is_claim_available() -> bool:
-	return can_claim and turn_open and deadline != null and _remaining_seconds() <= 0.0
+	return can_claim and is_expired()
+
+
+func is_expired() -> bool:
+	return turn_open and _chain_time >= deadline
 
 
 func has_time_left() -> bool:
-	return turn_open and deadline != null and _remaining_seconds() > 0.0
+	return turn_open and _chain_time < deadline
 
 
 func _process(_delta: float) -> void:
-	var running := turn_open and deadline != null
+	var running := turn_open
 	var remaining := _remaining_seconds() if running else 0.0
 	var seconds := ceili(remaining)
 	var color := SIGNAL
@@ -67,4 +87,9 @@ func _process(_delta: float) -> void:
 
 
 func _remaining_seconds() -> float:
-	return maxf(0.0, float(deadline) - Time.get_unix_time_from_system())
+	if is_expired():
+		return 0.0
+	# Interpolate the display only. A halted chain cannot open the switch or
+	# close a local turn, even after this display reaches its final second.
+	var elapsed := (Time.get_ticks_msec() - _synchronized_at) / 1000.0
+	return maxf(1.0, float(deadline - _chain_time) - elapsed)

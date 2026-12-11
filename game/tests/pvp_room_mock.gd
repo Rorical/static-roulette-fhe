@@ -6,6 +6,8 @@ extends SceneTree
 
 const ROOM := preload("res://room/monitoring_room.tscn")
 const GAME_ID := "7"
+const EARLIER_BLOCK_TIME := 1_500_000_000
+const LATER_BLOCK_TIME := 2_100_000_000
 
 var _director: Node
 var _scenario := "replay"
@@ -13,8 +15,9 @@ var _locale := "en"
 var _capture_path := ""
 var _verify := false
 var _claimed := false
+var _chain_time := EARLIER_BLOCK_TIME
 var _view := {
-	"status": 1, "winner": 2, "activeSide": 0, "roundNumber": 1,
+	"status": 1, "winner": 2, "activeSide": 0, "roundNumber": 1, "deadline": 0,
 	"overloaded": false, "amplified": false, "sanity": [5, 4], "jammed": [false, false],
 	"items": [
 		[Item.Type.GRAPPLE_HOOK, Item.Type.OVERWRITE_HEAD],
@@ -57,21 +60,24 @@ func _command(command: String, arguments: Array) -> void:
 				_fail("timeout cutoff submitted an incorrect game ID")
 				return
 			_claimed = true
-			_finish()
+			if not _verify:
+				_finish()
 		"play":
 			_finish()
 		_:
 			print("Mock command %s %s" % [command, arguments])
-			_send({"type": "idle"})
+			_send({"type": "idle", "command": command})
 
 
 func _run_fixture() -> void:
 	_send({"type": "session", "funded": not _verify, "hasGame": true})
-	_send({"type": "match", "gameId": GAME_ID, "mode": "pvp", "seat": 1, "opponent": null, "tier": 0})
-	_send_state([], [])
+	_send({"type": "deskReset"})
+	_send_match()
 	var remaining := 0 if _scenario == "timeout" else 24
-	_send({"type": "clock", "deadline": Time.get_unix_time_from_system() + remaining})
-	_send({"type": "idle"})
+	_view.deadline = _chain_time + remaining
+	_send_clock(_view.deadline)
+	_send_state([], [])
+	_send({"type": "idle", "command": "resume"})
 	await create_timer(4.8).timeout
 	if not _capture_path.is_empty():
 		await RenderingServer.frame_post_draw
@@ -80,13 +86,20 @@ func _run_fixture() -> void:
 		return
 	if _scenario != "replay":
 		return
-	if _verify and (not _director.turn_clock.has_time_left() or _director._desk_has_input):
-		_fail("the unfunded seat could not observe an opponent's running clock")
-		return
+	if _verify:
+		# Simulate returning to the tab after several minutes with no new blocks.
+		_director.turn_clock._synchronized_at -= 300_000
+		if _director.turn_clock._remaining_seconds() != 1.0 or _director.turn_clock.is_expired():
+			_fail("a stalled chain or a fast device clock expired a turn")
+			return
+		if not _director.turn_clock.has_time_left() or _director._desk_has_input:
+			_fail("the unfunded seat could not observe an opponent's running clock")
+			return
 
 	_view.pending = 1
+	_view.deadline = 0
+	_send_clock(null)
 	_send_state([])
-	_send({"type": "clock", "deadline": null})
 	await create_timer(0.8).timeout
 	if _verify and (_director.turn_clock.turn_open or _director.turn_clock.is_claim_available()):
 		_fail("a pending action left the turn clock or cutoff enabled")
@@ -94,6 +107,9 @@ func _run_fixture() -> void:
 
 	_view.pending = 0
 	_view.activeSide = 1
+	_chain_time += 30
+	_view.deadline = _chain_time + 180
+	_send_clock(_view.deadline)
 	_view.head = 1
 	_view.sanity[1] = 3
 	_view.items[0].erase(Item.Type.GRAPPLE_HOOK)
@@ -105,7 +121,6 @@ func _run_fixture() -> void:
 		_event("SanityChanged", {"side": 1, "sanity": 3}),
 		_event("TurnPassed", {"activeSide": 1}),
 	])
-	_send({"type": "clock", "deadline": Time.get_unix_time_from_system() + 180})
 	if not _verify:
 		return
 
@@ -128,10 +143,11 @@ func _verify_continuation() -> void:
 		_fail("unfunded same-round restore did not retain the guest's delayed label")
 		return
 
-	_send({"type": "wallet", "sessionFunded": true})
+	_send_wallet(true)
 	_view.pending = 1
+	_view.deadline = 0
+	_send_clock(null)
 	_send_state([])
-	_send({"type": "clock", "deadline": null})
 	await create_timer(0.5).timeout
 	if _director.turn_clock.has_time_left() or _director._desk_has_input:
 		_fail("a pending local action let the clock run or left input enabled")
@@ -139,11 +155,17 @@ func _verify_continuation() -> void:
 
 	_view.pending = 0
 	_view.head = 2
+	_chain_time = LATER_BLOCK_TIME
+	var renewed_deadline := _chain_time + 180
+	_view.deadline = renewed_deadline
+	_send_clock(renewed_deadline)
+	await create_timer(0.5).timeout
+	if _director._desk_has_input or _director.turn_clock.is_claim_available():
+		_fail("a standalone deadline opened input on the pending snapshot")
+		return
 	_send_state([
 		_event("TapePlayed", {"side": 1, "toSpeaker": false, "contaminated": false, "doubled": false}),
 	])
-	var renewed_deadline := Time.get_unix_time_from_system() + 180
-	_send({"type": "clock", "deadline": renewed_deadline})
 	await create_timer(3.0).timeout
 	if _director.turn_clock.deadline != renewed_deadline or not _director._desk_has_input:
 		_fail("clean headphones did not renew the guest's active clock")
@@ -152,16 +174,67 @@ func _verify_continuation() -> void:
 
 
 func _verify_timeout() -> void:
+	# A lifecycle packet can describe a different actor at the same deadline.
+	_chain_time = _view.deadline - 1
+	_send_clock(_view.deadline)
+	await create_timer(0.5).timeout
+	if _director._desk_has_input or _director.turn_clock.is_claim_available():
+		_fail("an early clock acted on the previous player turn")
+		return
+
 	_view.activeSide = 0
 	_send_state([_event("TurnPassed", {"activeSide": 0})])
-	_send({"type": "clock", "deadline": Time.get_unix_time_from_system() - 1})
+	_send_wallet(false)
+	var other_mode := _view.duplicate(true)
+	other_mode.activeSide = 1
+	_send({
+		"type": "state", "gameId": GAME_ID, "mode": "pve", "chainTime": _chain_time,
+		"view": other_mode, "events": [], "knowledge": [], "spent": null,
+	})
 	await create_timer(0.5).timeout
-	if not _director.turn_clock.is_claim_available() or not _director.turn_clock.cutoff_switch.armed:
-		_fail("the expired opponent turn did not enable the cutoff")
+	if _director.turn_clock.is_expired() or not _director._chain.is_pvp:
+		_fail("a game with the same ID in the other mode replaced the Arena turn")
 		return
+
+	# The boundary arrives as a state snapshot even if the view itself has not changed.
+	_chain_time = _view.deadline
+	_send_state([])
+	await create_timer(0.5).timeout
+	if not _director.turn_clock.is_expired() or _director.turn_clock.cutoff_switch.armed or not _director._controls.visible:
+		_fail("an unfunded expired desk did not offer funding in place of the cutoff")
+		return
+	_send_wallet(true)
+	_send_match(false)
+	await create_timer(0.5).timeout
+	if not _director.turn_clock.cutoff_switch.armed:
+		_fail("a funded spectator could not claim at the exact deadline")
+		return
+
+	_send({"type": "deskReset"})
 	_director.turn_clock.cutoff_switch.pressed.emit()
+	_send_state([])
+	_send_clock(_view.deadline)
+	await create_timer(0.5).timeout
+	if _claimed or not _director._chain.game_id.is_empty() or _director.turn_clock.cutoff_switch.armed:
+		_fail("reset left the old claim or accepted old packets without a match")
+		return
+
+	_send_match()
+	_send_state([], [])
+	await create_timer(4.2).timeout
+	_director.turn_clock.cutoff_switch.pressed.emit()
+	_send({"type": "idle", "command": "observe"})
+	_send({
+		"type": "error", "command": "loadLeaderboard", "message": "ERR_CHAIN",
+		"needsFunds": false, "requestId": 4,
+	})
+	await create_timer(0.5).timeout
+	if not _claimed or _director._pending_command != "claimTimeout" or _director.turn_clock.cutoff_switch.armed:
+		_fail("an unrelated completion or error released the timeout command")
+		return
+	_finish()
 	await create_timer(1.8).timeout
-	if not _claimed or not _director.result_panel.visible or _director.result_label.text != TranslationServer.translate("WIN"):
+	if not _director.result_panel.visible or _director.result_label.text != TranslationServer.translate("WIN"):
 		_fail("claimTimeout did not show the seat-one victory")
 		return
 	if _director.turn_clock.is_claim_available():
@@ -174,15 +247,39 @@ func _verify_timeout() -> void:
 func _finish() -> void:
 	_view.status = 2
 	_view.winner = 1
+	_view.deadline = 0
+	_send_match(true, true)
+	_send_clock(null)
 	_send_state([_event("GameFinished", {"winner": 1})])
-	_send({"type": "clock", "deadline": null})
-	_send({"type": "idle"})
+	_send({"type": "idle", "command": "claimTimeout" if _claimed else "play"})
+
+
+func _send_match(session_ready := true, terminal := false) -> void:
+	_send({
+		"type": "match", "gameId": GAME_ID, "mode": "pvp", "seat": 1,
+		"opponent": "0x0000000000000000000000000000000000000001", "tier": 0,
+		"sessionReady": session_ready, "terminal": terminal,
+	})
+
+
+func _send_wallet(funded: bool) -> void:
+	_send({
+		"type": "wallet", "address": "0x0000000000000000000000000000000000000002",
+		"connected": true, "operator": {"pve": true, "arena": true},
+		"chipBalance": null, "sessionFunded": funded,
+	})
+
+
+func _send_clock(deadline: Variant) -> void:
+	_send({
+		"type": "clock", "mode": "pvp", "gameId": GAME_ID, "deadline": deadline, "chainTime": _chain_time,
+	})
 
 
 func _send_state(events: Array, spent: Variant = null) -> void:
 	_send({
-		"type": "state", "gameId": GAME_ID, "view": _view.duplicate(true),
-		"events": events, "knowledge": [], "spent": spent,
+		"type": "state", "gameId": GAME_ID, "mode": "pvp", "chainTime": _chain_time,
+		"view": _view.duplicate(true), "events": events, "knowledge": [], "spent": spent,
 	})
 
 
