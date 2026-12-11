@@ -281,21 +281,23 @@ describe("StaticRoulette rules", function () {
     );
   });
 
-  it("rejects replay of a proof when the next tape produces the same outcome byte", async function () {
+  it("rejects replay of a proof when the next commitment has identical cleartexts", async function () {
     const { roulette } = await deployHarness();
     const id = await configure(roulette, [false, false, true]);
 
+    await confirmed(roulette.setNextSeed(42));
     await confirmed(roulette.play(id, false));
     const firstHandle = (await roulette.getGame(id)).pendingHandle;
     const first = await decryptPending(roulette, id);
     expect(first.value).to.equal(36n);
     await confirmed(roulette.resolve(id, first.cleartexts, first.proof));
 
+    await confirmed(roulette.setNextSeed(42));
     await confirmed(roulette.play(id, false));
     const secondHandle = (await roulette.getGame(id)).pendingHandle;
     expect(secondHandle).not.to.equal(firstHandle);
     const second = await decryptPending(roulette, id);
-    expect(second.value).to.equal(first.value);
+    expect(second.cleartexts).to.equal(first.cleartexts);
     await expect(roulette.resolve(id, second.cleartexts, first.proof)).to.be.reverted;
     expect((await roulette.getGame(id)).head).to.equal(1n);
     await confirmed(roulette.resolve(id, second.cleartexts, second.proof));
