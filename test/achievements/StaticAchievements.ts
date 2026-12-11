@@ -283,11 +283,11 @@ describe("StaticAchievements", function () {
     await expect(achievements.tokenURI(2n)).to.be.revertedWithCustomError(achievements, "ERC721NonexistentToken");
 
     for (const transfer of [
-      achievements.transferFrom(host.address, guest.address, 1n),
-      achievements["safeTransferFrom(address,address,uint256)"](host.address, guest.address, 1n),
-      achievements["safeTransferFrom(address,address,uint256,bytes)"](host.address, guest.address, 1n, "0x"),
+      () => achievements.transferFrom(host.address, guest.address, 1n),
+      () => achievements["safeTransferFrom(address,address,uint256)"](host.address, guest.address, 1n),
+      () => achievements["safeTransferFrom(address,address,uint256,bytes)"](host.address, guest.address, 1n, "0x"),
     ]) {
-      await expect(transfer).to.be.revertedWithCustomError(achievements, "Soulbound");
+      await expect(transfer()).to.be.revertedWithCustomError(achievements, "Soulbound");
     }
     await confirmed(achievements.approve(guest.address, 1n));
     await expect(
