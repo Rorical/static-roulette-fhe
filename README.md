@@ -7,6 +7,8 @@ the next tape takes a read, a guess, or an item.
 [Play on Sepolia](https://rorical.github.io/static-roulette-fhe/) ·
 [Zama Developer Program Season 5: Confidential Gaming](https://www.zama.org/post/zama-developer-program-mainnet-season-5-confidential-gaming)
 
+> This project is not audited, endorsed or operated by Zama. Use at your own risk.
+
 ## How to play
 
 Start with the offline tutorial in the lobby. Its practice duel and field manual cover the desk, all eight items, and

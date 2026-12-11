@@ -47,7 +47,17 @@ func _ready() -> void:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.add_theme_color_override("font_color", PAPER)
 	_status.hide()
+	_face.add_child(_disclaimer_plate())
 	resized.connect(queue_redraw)
+
+
+## The contest rules require this exact English line in the app, so it is never translated.
+func _disclaimer_plate() -> Label:
+	var plate := _label("", 12, FAINT)
+	plate.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	plate.text = "This project is not audited, endorsed or operated by Zama. Use at your own risk."
+	plate.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return plate
 
 
 func _draw() -> void:
