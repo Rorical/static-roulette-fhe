@@ -20,7 +20,7 @@ const TRAUMA_DECAY := 1.3
 
 const PORTRAIT_CAMERA_OFFSET := Vector3(0.10, 1.09, 0.07)
 const PORTRAIT_PITCH := deg_to_rad(23.0)
-const PORTRAIT_FOV := 45.0
+const PORTRAIT_FOV := 53.0
 
 var _landscape_rest: Transform3D
 var _landscape_fov: float
