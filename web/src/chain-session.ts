@@ -158,6 +158,7 @@ export class ChainSession {
     if (!pending) return false;
     if (!pending.hash) throw new InterfaceError("ERR_WALLET_PENDING");
     await this.readSession(player);
+    this.selected(player)?.showRecovery(pending);
     const receipt = await journal.recover(pending);
     if (pending.signed) player.transactions.invalidateNonce();
     if (pending.intent === "fund" && receipt?.status === 1) player.needsTopUp = false;
@@ -240,6 +241,10 @@ export class ChainSession {
     if (reopen && selected === this.selected(player)) selected?.reopen();
     const game = await this.readSession(player);
     if (progress && this.funded(player)) await game?.progress();
+  }
+
+  resetProgress(keepPendingTransaction: boolean): void {
+    if (this.player) this.selected(this.player)?.resetProgress(keepPendingTransaction);
   }
 
   async observe(): Promise<boolean | undefined> {

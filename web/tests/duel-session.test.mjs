@@ -10,7 +10,9 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { DuelSession } = await vite.ssrLoadModule("/src/duel-session.ts");
-const { arenaAbi, Status, Pending } = await vite.ssrLoadModule("/src/contract.ts");
+const { arenaAbi, pveAbi, Status, Pending } = await vite.ssrLoadModule("/src/contract.ts");
+
+const { TransactionJournal } = await vite.ssrLoadModule("/src/transaction-journal.ts");
 
 const arena = new Contract("0x0000000000000000000000000000000000000001", arenaAbi);
 const owner = "0x0000000000000000000000000000000000000002";
@@ -103,6 +105,122 @@ function settlementFixture(t, {
   });
   return { session, emit, submit, publicValues, applyReceipt };
 }
+
+test("the transport switches from decryption to return only after the proof arrives", async (t) => {
+  const { session, emit, submit } = settlementFixture(t);
+  let sign;
+  session.decryption.publicValues = () => new Promise((resolve) => { sign = resolve; });
+  const settling = session.progress();
+  const stages = () => emit.mock.calls.map(({ arguments: [packet] }) => packet).filter(({ type }) => type === "progress");
+  assert.deepEqual(stages().map(({ stage }) => stage), ["kms"]);
+  assert.equal(submit.mock.callCount(), 0);
+  sign({ abiEncodedClearValues: "0x00", decryptionProof: "0x01" });
+  await settling;
+  const [kms, rx] = stages();
+  assert.equal(kms.side, 0);
+  assert.equal(rx.stage, "rx");
+  assert(rx.sequence > kms.sequence);
+  session.resetProgress();
+  assert.equal(stages().at(-1).stage, "clear");
+});
+
+test("a recovered broadcast preserves the journal time and ignores another game's write", (t) => {
+  const { session, emit } = settlementFixture(t);
+  session.seat = 0;
+  const unseenSince = Date.now() - 9000;
+  const pending = { intent: "play", unseenSince, game: { contract: arena.target, id: "8" } };
+  session.showRecovery(pending);
+  assert.equal(emit.mock.callCount(), 0);
+  session.showRecovery({ ...pending, game: { ...pending.game, id: gameId.toString() } });
+  const [packet] = emit.mock.calls[0].arguments;
+  assert.deepEqual(packet, {
+    type: "progress", mode: "pvp", gameId: "7", stage: "block", side: 0,
+    startedAt: unseenSince, sequence: 1, expectedMs: 12_000,
+  });
+});
+
+function progressFixture(t, mode, view) {
+  const contract = mode === "pvp" ? arena : new Contract(arena.target, pveAbi);
+  const block = { number: 20, hash: freshHash, timestamp: 100 };
+  const provider = { getBlock: t.mock.fn(async () => block) };
+  const packets = [];
+  const session = new DuelSession("", provider, contract, contract.target, mode, owner, { address: owner }, {},
+    (packet) => packets.push(packet), () => {}, () => true, () => {});
+  const readView = t.mock.fn(async () => view);
+  Object.assign(session, { gameId, readView, restoreLabels() {}, trackRolls() {} });
+  return { session, provider, packets, readView, block,
+    stages: () => packets.filter(({ type }) => type === "progress") };
+}
+
+test("a recovered confirmed PvE amp clears BLK even when the newer playable head is cached", async (t) => {
+  const view = { ...expired, activeSide: 0, amplified: true };
+  const { session, packets, stages, readView } = progressFixture(t, "pve", view);
+  await session.sync(gameId);
+  assert.equal(packets.find(({ type }) => type === "state").view.amplified, true);
+  session.showRecovery({ intent: "useItem", game: { id: "7", contract: arena.target } });
+  assert.equal(stages().at(-1).stage, "block");
+  const recovered = await session.applyReceipt({ status: 1, blockNumber: 19 });
+  assert.equal(recovered.changed, false);
+  assert.equal(await session.sync(gameId), view);
+  assert.equal(await session.progress(), false);
+  assert.equal(readView.mock.callCount(), 1);
+  assert.deepEqual(stages().map(({ stage }) => stage), ["block", "clear"]);
+  assert.equal(session.transport, undefined);
+});
+
+test("a recovered write cannot relight a terminal snapshot", async (t) => {
+  const { session, stages } = progressFixture(t, "pve", { ...expired, status: Status.Finished, winner: 0 });
+  await session.sync(gameId);
+  session.showRecovery({ intent: "useItem", game: { id: "7", contract: arena.target } });
+  assert.deepEqual(stages(), []);
+});
+
+test("a transient observation error restores LINE for the cached commitment at its original age", async (t) => {
+  const view = { ...expired, pending: Pending.Play, pendingSeed: cachedHash };
+  const { session, provider, stages, readView } = progressFixture(t, "pvp", view);
+  await session.sync(gameId);
+  provider.getBlock.mock.mockImplementationOnce(async () => { throw new Error("RPC unavailable"); });
+  await assert.rejects(session.sync(gameId), /RPC unavailable/);
+  session.resetProgress();
+  await session.sync(gameId);
+  const [first, clear, resumed] = stages();
+  assert.equal(first.stage, "peer");
+  assert.equal(clear.stage, "clear");
+  assert.equal(resumed.stage, "peer");
+  assert.equal(resumed.startedAt, first.startedAt);
+  assert(resumed.sequence > clear.sequence);
+  assert.equal(readView.mock.callCount(), 1);
+  await session.sync(0n);
+  assert.equal(session.transport, undefined);
+});
+
+test("visible but unmined writes retain submission time, including when RX follows a newer LINE", async (t) => {
+  const view = { ...expired, pending: Pending.Play, pendingSeed: cachedHash };
+  const { session, stages } = progressFixture(t, "pvp", view);
+  const submittedAt = Date.now() - 30_000;
+  const entry = { hash: cachedHash, sender: owner, nonce: 4, signed: "0x1234",
+    intent: "resolve", unseenSince: submittedAt, submittedAt,
+    game: { id: "7", contract: arena.target, pendingSeed: cachedHash } };
+  const journal = new TransactionJournal({
+    getTransactionReceipt: async () => null, getTransaction: async () => ({ nonce: 4, blockNumber: null }),
+    getTransactionCount: async () => 4,
+  }, "test");
+  journal.record = t.mock.fn();
+  await assert.rejects(journal.recover(entry), { message: "ERR_TX_PENDING" });
+  const [saved] = journal.record.mock.calls[0].arguments;
+  assert.equal(saved.unseenSince, undefined);
+  assert.equal(saved.submittedAt, submittedAt);
+  await session.sync(gameId);
+  session.showRecovery(saved);
+  const [peer, recovered] = stages();
+  assert.equal(recovered.stage, "rx");
+  assert.equal(recovered.startedAt, submittedAt);
+  assert(recovered.startedAt < peer.startedAt);
+  assert(recovered.sequence > peer.sequence);
+  assert(Date.now() - recovered.startedAt > recovered.expectedMs);
+  await session.sync(gameId);
+  assert.equal(stages().length, 2);
+});
 
 test("the acting seat settles a play immediately", async (t) => {
   const { session, submit, publicValues } = settlementFixture(t);

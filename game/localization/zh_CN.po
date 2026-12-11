@@ -18,14 +18,8 @@ msgstr "你撑到了最后"
 msgid "LOSS"
 msgstr "你崩溃了"
 
-msgid "WAIT_ENTITY"
-msgstr "实体正在思考…"
-
 msgid "WAIT_FUND"
 msgstr "等待钱包确认…"
-
-msgid "WAIT_DECK"
-msgstr "卡座正在同步…"
 
 msgid "FUND"
 msgstr "连接钱包并充值 0.01 Sepolia ETH"

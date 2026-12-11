@@ -18,14 +18,8 @@ msgstr "You made it through."
 msgid "LOSS"
 msgstr "You broke."
 
-msgid "WAIT_ENTITY"
-msgstr "It's thinking…"
-
 msgid "WAIT_FUND"
 msgstr "Waiting for your wallet…"
-
-msgid "WAIT_DECK"
-msgstr "Deck syncing…"
 
 msgid "FUND"
 msgstr "Fund session · 0.01 Sepolia ETH"

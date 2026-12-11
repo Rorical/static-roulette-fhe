@@ -44,6 +44,7 @@ var _stake_text := "0"
 var _tier := 0
 var _bridge_busy := false
 var _wait_stage := ""
+var _transport_active := false
 var _saved_drill := false
 
 @onready var _console: LobbyConsole = $Console
@@ -90,11 +91,12 @@ func desk_blocked() -> bool:
 		or not _session.error.is_empty() or not _session.recovery_error.is_empty()
 
 
-func set_bridge_status(busy: bool, stage: String) -> void:
-	if _bridge_busy == busy and _wait_stage == stage:
+func set_bridge_status(busy: bool, stage: String, transport_active := false) -> void:
+	if _bridge_busy == busy and _wait_stage == stage and _transport_active == transport_active:
 		return
 	_bridge_busy = busy
 	_wait_stage = stage
+	_transport_active = transport_active
 	_render()
 
 
@@ -150,7 +152,8 @@ func _render() -> void:
 	_console.visible = (
 		_session.page != Page.DUEL or _session.needs_funds or not _session.wallet_request.is_empty()
 		or not _session.recovery_error.is_empty() or not _session.error.is_empty()
-		or not _wait_stage.is_empty() or _desk_read_only() or _session.pve_progress_pending
+		or _wait_stage == "fund" or _desk_read_only()
+		or (_session.pve_progress_pending and not _transport_active and not _locked())
 	)
 	_stake_receipt.visible = not _console.visible and _session.page == Page.DUEL \
 		and _session.active_match.get("mode") == "pve"
@@ -200,13 +203,12 @@ func _desk_read_only() -> bool:
 
 
 func _render_desk_status() -> void:
-	if not _wait_stage.is_empty():
-		var key: String = {"deck": "WAIT_DECK", "fund": "WAIT_FUND", "entity": "WAIT_ENTITY"}.get(_wait_stage, "WAIT_DECK")
-		_console.readout(key)
+	if _wait_stage == "fund":
+		_console.readout("WAIT_FUND")
 	elif _desk_read_only():
 		_console.readout("LOBBY_RECEIVE_ONLY")
 	elif _session.pve_progress_pending:
-		_console.readout("WAIT_ENTITY" if _session.recovery_error.is_empty() else "LOBBY_ENTITY")
+		_console.readout("LOBBY_ENTITY")
 	if not _locked() and not has_wallet_request():
 		_console.key("LOBBY_RETURN", _return_to_lobby)
 
