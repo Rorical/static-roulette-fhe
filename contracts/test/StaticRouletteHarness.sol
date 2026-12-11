@@ -78,10 +78,25 @@ contract StaticRouletteHarness is StaticRoulette {
         _useFixtureSeed = true;
     }
 
+    uint64 private _simulationSeed;
+    uint256 private _simulationCounter;
+
+    /// @notice Seed the public rolls for a sequence of full mock games.
+    /// @param seed The simulation seed.
+    function seedSimulation(uint64 seed) external {
+        _simulationSeed = seed;
+        _simulationCounter = 1;
+    }
+
     function _newSeed() internal override returns (euint64) {
-        if (!_useFixtureSeed) return super._newSeed();
-        _useFixtureSeed = false;
-        return FHE.asEuint64(_fixtureSeed);
+        if (_useFixtureSeed) {
+            _useFixtureSeed = false;
+            return FHE.asEuint64(_fixtureSeed);
+        }
+        if (_simulationCounter != 0) {
+            return FHE.asEuint64(uint64(uint256(keccak256(abi.encode(_simulationSeed, _simulationCounter++)))));
+        }
+        return super._newSeed();
     }
 
     function _fixture() private returns (Game storage game) {
