@@ -1,13 +1,16 @@
 import { isError, type JsonRpcProvider, type TransactionReceipt } from "ethers";
 import { InterfaceError, pause, withDeadline } from "./deadline";
 
-export type Intent = "fund" | "startGame" | "useItem" | "play" | "resolve" | "advanceEntity";
+export type BurnerIntent = "useItem" | "play" | "resolve" | "advanceEntity" | "claimTimeout";
+export type OwnerIntent = "fund" | "faucet" | "setOperator" | "startGame" |
+  "enterQueue" | "cancelQueue" | "createPrivate" | "joinPrivate";
 
 export interface PendingTransaction {
   hash: string | null;
   sender: string;
   nonce: number | null;
-  intent: Intent;
+  intent: BurnerIntent | OwnerIntent;
+  game?: { contract: string; id: string; pendingSeed?: string };
   signed?: string;
   unseenSince?: number;
 }
@@ -132,8 +135,12 @@ function rpcMessage(error: unknown): string {
   return response?.error?.message ?? response?.info?.error?.message ?? response?.message ?? "";
 }
 
+export function insufficientFunds(error: unknown): boolean {
+  return isError(error, "INSUFFICIENT_FUNDS") || /insufficient funds|sender doesn't have enough funds/i.test(rpcMessage(error));
+}
+
 export function definitelyRejected(error: unknown): boolean {
-  return isError(error, "INSUFFICIENT_FUNDS") || isError(error, "ACTION_REJECTED") ||
+  return insufficientFunds(error) || isError(error, "ACTION_REJECTED") ||
     isError(error, "INVALID_ARGUMENT") ||
     /fee (?:cap|too low)|fee.*exceeds.*cap|gas (?:limit|price).*exceeds.*cap|exceeds (?:the )?block gas limit|gas price below|intrinsic gas|invalid sender|invalid transaction|wrong chain|max fee per gas less than block base fee|replacement transaction underpriced/i.test(rpcMessage(error));
 }

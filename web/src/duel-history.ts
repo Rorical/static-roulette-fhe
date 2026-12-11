@@ -47,14 +47,14 @@ export class DuelHistory {
     const events: DuelEvent[] = [];
     for (const log of [...logs].sort((a, b) => a.blockNumber - b.blockNumber || a.index - b.index)) {
       const parsed = this.duel.interface.parseLog(log);
-      if (!parsed) continue;
+      if (!parsed || parsed.name === "SeedRevealed") continue;
       const data: DuelEvent["data"] = {};
       for (const [key, value] of Object.entries(parsed.args.toObject())) {
         if (key !== "gameId") data[key] = typeof value === "bigint" ? Number(value) : value;
       }
       if (parsed.name === "TapeEjected") {
         const result = await decryption.publicValue(data.handle as Handle);
-        data.contaminated = Boolean(result.value);
+        data.contaminated = Boolean(result);
       }
       events.push({ name: parsed.name, data });
     }
