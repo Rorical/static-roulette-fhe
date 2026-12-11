@@ -10,6 +10,8 @@ export const DEAL_GAS = 12_000_000n;
 const PLAY_GAS = 1_000_000n;
 const ITEM_GAS = 1_500_000n;
 const OBSERVED_BLOCKS = 128;
+// Give the actor time to decrypt and mine a settlement while the peer watches.
+const PVP_SETTLE_GRACE_MS = 30_000;
 
 export class DuelSession {
   private readonly decryption: Decryption;
@@ -29,6 +31,7 @@ export class DuelSession {
   private rollTarget?: Block;
   private rollReading = false;
   private spentRestoreRound?: number;
+  private pendingObserved?: { seed: GameView["pendingSeed"]; since: number };
 
   constructor(
     rpc: string,
@@ -83,6 +86,7 @@ export class DuelSession {
     this.matchKey = undefined;
     this.queueKey = undefined;
     this.spentRestoreRound = undefined;
+    this.pendingObserved = undefined;
     this.shown = undefined;
     this.lastBlock = undefined;
     this.snapshotVersion++;
@@ -150,9 +154,26 @@ export class DuelSession {
     await this.settle("claimTimeout", [gameId], { hash: header.hash, baseFeePerGas: getBigInt(header.baseFeePerGas) });
   }
 
-  async progress(initial = this.shown): Promise<void> {
+  private canSettlePending(view: GameView): boolean {
+    if (this.mode === "pve") return true;
+    const seat = view.owner.indexOf(this.owner);
+    if (seat === -1) return false;
+    // The joining guest publishes the initial commitment before the first turn is drawn.
+    const actor = view.pending === Pending.Start ? 1 : view.activeSide;
+    if (seat === actor) return true;
+    const now = performance.now();
+    if (this.pendingObserved?.seed !== view.pendingSeed) {
+      this.pendingObserved = { seed: view.pendingSeed, since: now };
+    }
+    return now - this.pendingObserved.since >= PVP_SETTLE_GRACE_MS;
+  }
+
+  async progress(initial = this.shown): Promise<boolean> {
     let view = initial;
+    let progressed = false;
     while (view?.status === Status.Playing && (view.pending || (this.mode === "pve" && view.activeSide === 1))) {
+      if (view.pending && !this.canSettlePending(view)) break;
+      progressed = true;
       this.emit({ type: "waiting", command: "settle", stage: this.mode === "pve" && view.activeSide === 1 ? "entity" : "deck" });
       if (view.pending) {
         // getGame carries every handle in the verifier's order, including Arena deposits.
@@ -175,6 +196,7 @@ export class DuelSession {
         view = await this.settle("advanceEntity", [this.gameId], this.lastBlock!);
       }
     }
+    return progressed;
   }
 
   private submit(
@@ -189,15 +211,23 @@ export class DuelSession {
   private async settle(
     method: "resolve" | "advanceEntity" | "claimTimeout", args: unknown[], block: FeeBlock,
   ): Promise<GameView> {
+    const seed = this.shown?.pendingSeed;
     let receipt: TransactionReceipt | null = null;
     try {
       receipt = await this.submit(method, args, DEAL_GAS, block);
     } catch (error) {
-      if (!isError(error, "CALL_EXCEPTION")) throw error;
+      if (!isError(error, "CALL_EXCEPTION") &&
+          !(method === "resolve" && error instanceof InterfaceError && error.message === "ERR_TX_FAILED")) throw error;
     }
     if (receipt?.status === 1) return (await timed("receipt.apply", this.applyReceipt(receipt))).view;
-    const next = await this.refresh();
-    if (!next.changed && next.view.status === Status.Playing) throw new InterfaceError("ERR_TX_FAILED");
+    // A failed resolve receipt can share a block with the successful settlement.
+    const next = receipt && method === "resolve"
+      ? await this.applyReceipt(receipt)
+      : await this.refresh();
+    if (next.view.status === Status.Playing &&
+        (method === "resolve" ? next.view.pendingSeed === seed : !next.changed)) {
+      throw new InterfaceError("ERR_TX_FAILED");
+    }
     return next.view;
   }
 

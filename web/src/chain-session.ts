@@ -176,7 +176,7 @@ export class ChainSession {
   }
 
   private async recoverGame(player: Player, pending: PendingTransaction, receipt: TransactionReceipt | null) {
-    if (receipt?.status !== 1 || !pending.game) return;
+    if (!receipt || !pending.game || (receipt.status !== 1 && pending.intent !== "resolve")) return;
     const contract = pending.game.contract;
     const game = Object.values(player.games).find(({ address }) => address === contract);
     if (!game || this.selected(player) !== game) return;
@@ -255,8 +255,7 @@ export class ChainSession {
     player.fundingSeed = seed;
     if (this.player !== player || !game.view?.pending || !this.funded(player)) return;
     await this.prepare();
-    await game.progress();
-    return true;
+    return game.progress();
   }
 
   private async readSession(player: Player): Promise<DuelSession | undefined> {
