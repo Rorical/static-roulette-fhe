@@ -63,13 +63,7 @@ abstract contract StaticRouletteGame is StaticRouletteRules {
     function _pendingHandles(GameView storage state, Pending kind) private view returns (bytes32[] memory handles) {
         bool hasOutcome = kind == Pending.PLAY || kind == Pending.ENTITY;
         bool hasDeposits = kind == Pending.START && state.pendingDepositsOk != bytes32(0);
-        handles = new bytes32[](
-            hasDeposits
-                ? 3
-                : hasOutcome
-                    ? 2
-                    : 1
-        );
+        handles = new bytes32[]((hasDeposits || hasOutcome) ? 2 : 1);
         if (hasOutcome) handles[0] = state.pendingHandle;
         handles[hasOutcome ? 1 : 0] = state.pendingSeed;
         if (hasDeposits) handles[1] = state.pendingDepositsOk;

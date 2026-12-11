@@ -60,6 +60,7 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
         bytes32 pendingDepositsOk;
         uint8 tier;
         uint64 deadline;
+        bool privateGame;
     }
 
     struct Tape {
@@ -154,7 +155,7 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
     /// @param gameId The game affected.
     /// @param activeSide The new active side.
     event TurnPassed(uint256 indexed gameId, uint8 activeSide);
-    /// @notice A side reached zero sanity.
+    /// @notice A side won the game.
     /// @param gameId The game affected.
     /// @param winner The surviving side.
     event GameFinished(uint256 indexed gameId, uint8 winner);
@@ -377,11 +378,13 @@ abstract contract StaticRouletteRules is ZamaEthereumConfig {
             state.overloaded = true;
             emit Overloaded(gameId);
         }
-        if (sanity == 0) {
-            state.winner = 1 - side;
-            state.status = Status.FINISHED;
-            emit GameFinished(gameId, state.winner);
-        }
+        if (sanity == 0) _finishGame(gameId, state, 1 - side);
+    }
+
+    function _finishGame(uint256 gameId, GameView storage state, uint8 winner) internal {
+        state.winner = winner;
+        state.status = Status.FINISHED;
+        emit GameFinished(gameId, winner);
     }
 
     function _reloadIfEmpty(uint256 gameId, Game storage game, Rolls memory rolls) private {
