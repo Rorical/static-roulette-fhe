@@ -105,6 +105,25 @@ msgstr "监听耳机"
 msgid "ERR_BROWSER"
 msgstr "请在安全浏览器页面中打开游戏。"
 
+# bridge
+msgid "ERR_OPERATOR"
+msgstr "请先为此游戏授权 CHIP，再重试。"
+
+msgid "ERR_SESSION_KEY"
+msgstr "请回到开局时使用的浏览器进行操作。"
+
+msgid "ERR_INPUT"
+msgstr "请检查金额或对局编号，再重试。"
+
+msgid "ERR_BUSY"
+msgstr "另一项操作正在进行，请完成后重试。"
+
+msgid "ERR_WALLET_CHANGED"
+msgstr "钱包已切换，请确认对局后重试。"
+
+msgid "ERR_WALLET_PENDING"
+msgstr "请先在钱包中确认或取消待处理请求。"
+
 # lobby
 msgid "LOBBY_CHANNEL"
 msgstr "频道选择"
