@@ -1,137 +1,193 @@
 # Static Roulette
 
-Static Roulette is a 3D cassette duel against an entity that makes its moves on Sepolia. It is an entry for Zama Season
-5 Confidential Gaming.
+Static Roulette is a 3D cassette duel on Sepolia. Play against an onchain entity or take the other seat against a human
+in the Arena. Each round tells you how many tapes are contaminated. Their order stays encrypted, so deciding who hears
+the next tape takes a read, a guess, or an item.
 
-Play it at <https://rorical.github.io/static-roulette-fhe/> with a browser wallet on Sepolia.
+[Play on Sepolia](https://rorical.github.io/static-roulette-fhe/) ·
+[Zama Developer Program Season 5: Confidential Gaming](https://www.zama.org/post/zama-developer-program-mainnet-season-5-confidential-gaming)
 
 ## How to play
 
-Connect a browser wallet on Sepolia, fund the session with 0.01 Sepolia ETH, and choose “Begin listening.” Both sides
-start with five sanity. Each round reveals how many of its three to eight tapes are contaminated, then hides their
-order. Use any eligible items on your turn before playing the next cassette.
+Start with the offline tutorial in the lobby. Its practice duel and field manual cover the desk, all eight items, and
+who can see each tape reading. The tutorial runs without a wallet or ETH.
 
-The Loudspeaker targets the entity and always passes the turn. Monitoring headphones target you and let you keep the
-turn if the tape is white noise. A contaminated tape costs its listener one sanity. The first side to reach zero loses.
-When either side drops to two sanity or below, overload sets in for the rest of the game. Later rounds are at least half
-contaminated and Earplugs stop working.
+For an onchain duel, connect a browser wallet on Sepolia and fund the session key with 0.01 Sepolia ETH for gas. Choose
+the entity, a public Arena queue, or an Arena invite. Approve the selected game contract as a CHIP operator, including
+for free play. The faucet gives each wallet 1,000 CHIP once every 24 hours.
+
+Both sides start with five sanity. A round deals three to eight tapes and announces the initial contaminated count. Use
+eligible items before playing the next cassette. The Loudspeaker targets your opponent and passes the turn. Monitoring
+headphones target you and let you keep the turn on white noise. A contaminated tape costs its listener one sanity. The
+first side to reach zero loses. Once either side drops to two sanity or below, overload lasts for the rest of the game.
+New rounds are at least half contaminated and Earplugs stop working.
 
 | Item           | Effect                                                                                                                             |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | Oscilloscope   | Privately reads the next tape.                                                                                                     |
 | Listening log  | Privately reads up to two unread future tapes. Draws a replacement item if there are none.                                         |
 | Degausser      | Ejects and reveals the next tape, then draws an item.                                                                              |
-| Overwrite head | Makes the next tape contaminated and privately tells the user whether it changed.                                                  |
+| Overwrite head | Makes the next tape contaminated. On first use at that position, the acting session can privately read whether it changed.         |
 | Signal jammer  | Blocks the opponent's items until they pass a turn.                                                                                |
-| Grappling hook | Destroys a random item on the opponent's desk. Hooks are exempt.                                                                   |
+| Grappling hook | Destroys a random eligible item on the opponent's desk. Hooks are exempt.                                                          |
 | Amp dial       | Doubles a contaminated Loudspeaker hit if the tape's kind was never changed. If the target survives, the shooter loses one sanity. |
 | Earplugs       | Restores one sanity, up to five, before overload.                                                                                  |
 
 ## What stays confidential
 
-With a public queue, a player could send every contaminated tape to the entity and use Monitoring headphones on every
-white-noise tape to keep the turn. The inspection items would lose their purpose. Revealing whether an Overwrite head
-changed the tape would also tell the opponent whether the Amp dial could double the next hit.
+Tape order and CHIP amounts are private by default. Knowing the queue would let a player send every contaminated tape to
+the opponent and keep the turn on every white-noise tape. FHEVM lets the rules use tape kinds without publishing the
+queue, and lets the inspection items grant access to just the tapes they read.
 
-| State                                                                                                 | Onchain representation  | Who can read it and when                                                                                                                                                                                      |
-| ----------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Player address, game status, winner, turn, sanity, round, head position, inventories and effect flags | Public                  | Anyone as the game progresses.                                                                                                                                                                                |
-| Initial tape and contamination counts                                                                 | Public                  | Anyone when the round is dealt.                                                                                                                                                                               |
-| Positions read by each side and positions where Overwrite head was used                               | Public masks            | Anyone when the corresponding action occurs.                                                                                                                                                                  |
-| Kind of each tape                                                                                     | Encrypted `ebool`       | Oscilloscope and Listening log grant the player private reads. Overwrite head makes the new kind public knowledge. Play reveals the kind in its outcome. Ejection makes the tape handle publicly decryptable. |
-| Whether Overwrite head actually changed the tape                                                      | Encrypted `ebool`       | The player can privately decrypt the result if they made the first overwrite on that position. An entity-first result stays contract-only. Repeating the item gives no new grant.                             |
-| Entity's counts and comparisons                                                                       | Encrypted intermediates | The contract uses these in FHE. No user gets a decryption grant.                                                                                                                                              |
-| Pending action type, handle and committed player target                                               | Public                  | Anyone once the action is committed.                                                                                                                                                                          |
-| Pending decision, contamination and doubled-damage bits                                               | Encrypted `euint8`      | Anyone can publicly decrypt the committed outcome before settlement. Item outcomes have both tape bits cleared.                                                                                               |
+| State                                                                                                            | Who can read it and when                                                                                                                                                                                                                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Main wallet and session addresses, game status, turn, sanity, round, head position, inventories and effect flags | Public during play. The initial composition and the positions read or overwritten are also public.                                                                                                                                                                                                          |
+| Tape kinds                                                                                                       | Encrypted as `ebool`. Oscilloscope and Listening log grant the acting human session access to the selected kinds. The entity's reads stay within its contract. Overwrite head makes the new kind known to both sides.                                                                                       |
+| Whether an overwrite changed the tape                                                                            | An encrypted bit records the first overwrite. Only the acting session gets a private human read. An entity-first result stays contract-only, and repeating the item gives no new grant.                                                                                                                     |
+| Committed actions                                                                                                | The pending kind, acting seat, applicable item or player target, and ciphertext handles are public. The seed and any decision byte are publicly decryptable after the commitment. A play byte carries the target, contamination and doubled-damage bits. An entity item decision has its tape bits cleared. |
+| Ejected tapes                                                                                                    | Degausser makes the ejected tape's kind publicly decryptable when the item resolves.                                                                                                                                                                                                                        |
+| CHIP balances, actual deposits and payouts                                                                       | Encrypted as `euint64`. The main wallet can authorize private decryption of its balance, its own deposit and any payout it receives. An authorized transfer participant can opt to disclose that transfer amount through CHIP.                                                                              |
+| Arena entry                                                                                                      | The stake tier is public. At match start the contract publicly decrypts a single bit saying whether both deposits matched that tier. A successful check makes the deposits and pot inferable.                                                                                                               |
 
-When the entity knows the next tape, the contract uses its encrypted kind. Otherwise, it sums the contaminated tapes
-among the remaining positions the entity has yet to read. It uses encrypted comparisons to tell whether the chance is at
-least half or certain. These comparisons inform item priorities and the choice of where to play the tape. Only the
-contract gets access to entity-only reads. Neither the deployer nor a transaction caller can decrypt those reads through
-the game's permissions. The published move and announced counts can still support deductions.
+Public decryption happens action by action. On a finishing play, the last action's seed and play outcome are publicly
+decrypted through the same path as earlier plays. The winner and final game state are public. An Arena timeout can
+publish a winner and settle the encrypted pot without a final tape reveal. At game end, the remaining queue, private
+readings, and CHIP amounts keep their existing decryption permissions. Counts, disclosed tape kinds, overwrite use, and
+the entity's published moves can still narrow what remains unknown.
+
+## Stakes, the Arena and records
+
+### CHIP and the house
+
+Static Chips is a six-decimal ERC-7984 token using OpenZeppelin Confidential Contracts. The main wallet owns the balance
+and approves each game contract separately. The browser's approval lasts 30 days when first set or renewed after expiry.
+The browser encrypts the PvE stake before submitting it. The contract caps it at 1,000 CHIP and at the house's encrypted
+unreserved capital. The amount actually transferred is the stake. A wallet that cannot cover the capped amount transfers
+zero. The house reserves twice the actual stake in encrypted accounting. A win pays that amount, including the player's
+original stake. The house keeps the stake on a loss or when the player replaces a live duel.
+
+### The entity
+
+The PvE contract uses the encrypted kind when the entity knows the next tape. Otherwise it counts the actual
+contaminated tapes among the remaining positions it has yet to read. The bot uses encrypted comparisons for whether
+contamination is at least half or certain. The comparisons and counts stay in the contract's FHE computation. Only the
+selected move and its applicable outcome bits are published through settlement.
+
+### The Arena
+
+The public queue pairs players at 0, 10, 100 or 1,000 CHIP, with one waiting slot per tier. An invite opens an unlisted
+game at the same tiers. Each main wallet can have one waiting or active Arena game. The host can cancel before a guest
+joins and reclaim the actual deposit. When a guest joins, the contract compares both encrypted deposits with the tier
+and reveals their combined validity. A failed check refunds the actual transfers. A win pays both encrypted deposits to
+the winner, with no rake.
+
+The Arena gives the active seat 180 seconds to commit its next action, measured by block timestamps. A valid item or a
+white-noise headphones play can give the same seat a fresh deadline when it can act again. The clock is disabled while a
+decryption is pending. At the deadline or later, moves are rejected and anyone can submit a timeout claim to award the
+game to the other seat.
+
+### Leaderboard
+
+Only the two configured game contracts write results. Games, wins, losses, wins by mode, current and best streaks, and
+Arena Elo are public per main wallet. Elo starts at 1,200 with a K-factor of 32. The room's terminal ranks PvE by wins
+against the entity and Arena by rating. CHIP amounts stay in encrypted escrow and token records.
+
+### Achievements
+
+The tape archive has 11 claimable soulbound ERC-721 achievements. A claim from the main wallet checks public leaderboard
+stats or a finished game from one of the two configured game contracts. For example, By a Thread checks a win with one
+sanity left and High Wire checks an Arena win at the 1,000 CHIP tier. Each wallet can claim each achievement once. A
+finished game can be used once per achievement across both seats, so only one seat can use a given match for First
+Listen. Tokens are permanently locked under ERC-5192. The contract generates their JSON and cassette SVG onchain in
+`tokenURI`. Tutorial progress stays local.
 
 ## Randomness and verification
 
-The hidden order is sampled without replacement using fully homomorphic encryption (FHE). For each slot before the last,
-the contract reduces a 16-bit encrypted random draw modulo the number of remaining slots and compares it with the
-encrypted number of contaminated tapes left. The result determines the tape kind and updates that count. The final slot
-uses the remaining count directly. Every deal has exactly its announced composition. Exhaustive enumeration for all
-legal round sizes and counts bounds the distance from uniform at `0.0000257945` in total variation. The bias comes from
-moduli that do not divide the 16-bit sample space.
+A start, a play, or an item that needs randomness commits the action onchain and generates a fresh encrypted
+`FHE.randEuint64()` seed. The entity's encrypted decisions also use a pending commitment. Once the commit transaction is
+included, anyone can request public decryption of the stored handles. `resolve` verifies the KMS signatures against the
+current ordered handles, consumes the commitment once, and emits `SeedRevealed`.
 
-Public rolls hash block `prevrandao`, the game ID and a per-game nonce. They determine the starting side, round
-composition, item draws, grapple targets and Listening log positions. An observer can recompute those rolls from chain
-data. State-changing game calls must come directly from a wallet, which prevents a contract wrapper from inspecting a
-roll and reverting it in the same transaction.
+Public draws use `keccak256(abi.encode(seed, gameId, counter++)) % upperBound`, with the counter starting at zero for
+each settlement. This covers the starting seat, round composition, item draws, grapple targets, and Listening log
+positions. The room's roll readout links to the settlement transaction. Observers can replay the public draws from its
+seed and the game state.
+
+The hidden order uses separate encrypted 16-bit draws. Each draw is reduced modulo the number of remaining slots and
+compared with the encrypted remaining contaminated count. The final slot uses that count directly. Each deal has exactly
+the announced composition, with a small modulo bias in the order. Replaying the published seed verifies the public draws
+while the separate tape samples stay encrypted.
+
+Fairness relies on Zama's coprocessor RNG, threshold KMS decryption, and the canonical chain. Given an included
+commitment on that chain, the game operator, players, and block producer or sequencer have no game-level way to peek at
+the seed before committing or substitute a new roll by changing the resolver or settlement block. The game contracts
+source their rolls from FHEVM. The deployer configures the result writers and funds the house at setup. Block producers
+can order, delay, or censor transactions, which can affect who joins first or whether an action makes its deadline. A
+reorg can remove a commitment. Anyone with a valid proof and gas can settle. A relayer or KMS outage can leave Arena
+slots and deposits locked because the timeout path is disabled during pending settlement.
+[Zama's encrypted randomness guide](https://docs.zama.org/protocol/solidity-guides/smart-contract/operations/random)
+
+## Known limits
+
+- Arena stats are per wallet. One person with two wallets can farm wins, streaks and Elo through timeouts, including in
+  private games. High Wire can also be earned this way if both wallets fund the 1,000 CHIP tier.
+- Regular counts all leaderboard games, including PvE games replaced before the first deal resolves. Replacing a live
+  PvE duel records a loss. Leaving a duel open leaves its result unrecorded.
+- Private invites are first-come. The game ID is visible onchain, and any eligible wallet can take the guest seat.
+- When the house cap binds, a funded player's accepted PvE stake can reveal the house's unreserved capital. If other
+  changes are known, that can expose information about earlier deposits.
+- The browser stores the burner key in `localStorage` for reload recovery. Scripts on the game origin can use the key,
+  and clearing browser data removes local access to it. Arena seats have no session-key rotation.
+- The tape archive looks for game-based claims in the latest game for each mode and in eligible game IDs saved by that
+  browser. Older games can still be used by calling the collection with the game contract and ID.
+- The desk uses one confirmation. A reorg can invalidate an action already shown in the room.
 
 ## Architecture
 
-- `StaticRoulette.sol` handles game state, entry points and settlement.
-- `StaticRouletteRules.sol` implements tape sampling, inventory, item effects and damage.
-- `StaticRouletteEntity.sol` applies public item priorities first and computes the remaining choices in FHE. It stops
-  after a new deal or eight immediate items so the client can resume in another transaction.
+- [contracts/](contracts/) contains the Solidity game and economy. `StaticRouletteGame` handles action commitments and
+  settlement, `StaticRouletteRules` handles the tapes, items and damage, and `StaticRouletteEntity` handles the PvE bot.
+  `StaticRoulette` and `StaticRouletteArena` share those game rules and the CHIP escrow code.
+- [web/](web/) contains the TypeScript bridge. It uses ethers for RPC and signing and the Zama relayer SDK for input
+  encryption and decryption. The main wallet signs entries, CHIP approvals and achievement claims. The burner signs
+  turns and authorizes private tape reads. The bridge prioritizes pending actions, submits public decryption proofs, and
+  advances the entity when it has the turn and no action is pending.
+- [game/](game/) contains the Godot room, desk, animations and offline practice rules. The Web export uses the bridge to
+  render confirmed chain state and events. The Godot editor can run the local rules and bot.
 
-Godot renders the desk and plays animations from contract events. Its web export calls the TypeScript bridge, which uses
-ethers for RPC and transactions and the Zama relayer SDK for decryption. The bridge reads confirmed state and gives a
-pending action priority. It publicly decrypts the outcome, then submits the byte and proof to `resolve`. The contract
-checks the KMS signatures against the current pending handle and consumes it once. When the entity has the turn and
-there is no pending outcome, the bridge calls `advanceEntity`. Otherwise it waits for player input. The Godot editor can
-run the local rules and bot.
+## Sepolia contracts
 
-The injected wallet funds a burner account. The burner signs turns and authorizes the player's private decryptions. Its
-key stays in browser `localStorage` so the session can resume after a reload. The game origin and scripts on that origin
-can access the key and act as the burner.
+| Contract              | Sepolia address                                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Static Chips (CHIP)   | [`0x598AB99A7f27C90d1A775990aeA9bdB731dd3301`](https://sepolia.etherscan.io/address/0x598AB99A7f27C90d1A775990aeA9bdB731dd3301) |
+| Static Leaderboard    | [`0xB6661125DA20632598D4d8B50C1800E307d111dB`](https://sepolia.etherscan.io/address/0xB6661125DA20632598D4d8B50C1800E307d111dB) |
+| Static Roulette (PvE) | [`0xB021e0E068975E12A0527DE066a9336D81066176`](https://sepolia.etherscan.io/address/0xB021e0E068975E12A0527DE066a9336D81066176) |
+| Static Roulette Arena | [`0x73E7ecfFDb5Da9a0d80E539067aba65b3cB8A8a6`](https://sepolia.etherscan.io/address/0x73E7ecfFDb5Da9a0d80E539067aba65b3cB8A8a6) |
+| Static Achievements   | [`0x01326A2BC96D9d29B20E95dAba1e0dB4bC8eBE18`](https://sepolia.etherscan.io/address/0x01326A2BC96D9d29B20E95dAba1e0dB4bC8eBE18) |
 
-## Sepolia results
+## Tests and contract deployment
 
-The deployed contract is `0x758731bA4Ce9836F077D0fc5d0D313183A79f717`. Its runtime is 14,586 bytes.
-[Sepolia explorer](https://sepolia.etherscan.io/address/0x758731bA4Ce9836F077D0fc5d0D313183A79f717)
-
-A scripted game finished in round two. Its 15 successful transactions used 11,815,720 gas total, ranging from 387,704 to
-2,400,403 per transaction. Nine public decrypt calls took 3.125 to 4.024 seconds each, with a 3.623-second median. The
-browser also completed full games in English and Simplified Chinese on Sepolia, including private item reads, automatic
-entity turns and reload recovery. The browser funding test used an injected test wallet adapter.
-
-| Hardhat mock transaction                                              | Total HCU | Depth HCU |
-| --------------------------------------------------------------------- | --------: | --------: |
-| Deal or redeal eight tapes                                            | 5,326,480 | 1,708,256 |
-| Entity decision with eight unknown tapes                              | 1,144,416 |   921,032 |
-| Resolve and publish the next entity decision with seven unknown tapes | 1,056,384 |   833,032 |
-
-The measured transactions fit the respective limits of 20 million total and 5 million depth homomorphic complexity units
-(HCU).
-
-## Known limitations
-
-- Read positions are public, including the Listening log's otherwise hidden selections. Counts, disclosed tape kinds and
-  the entity's moves can narrow what remains unknown.
-- Public rolls based on `prevrandao` are subject to block-selection bias. Which block includes an action can change its
-  rolls.
-- Burner recovery depends on `localStorage`. Clearing browser data removes local access to that burner.
-- The browser presents transactions after one confirmation. A reorg can invalidate actions the desk has already shown.
-- The entity's “true mix” shortcut comes from the original bot. It counts the actual kinds of unread tapes while its
-  estimate and intermediate values remain encrypted.
-
-## Tests and deployment
-
-Use Node.js 22 and npm. From the repository root:
+Use Node.js 22 and npm. From the repository root, run the contract checks.
 
 ```sh
 npm ci
 npm run lint
+npm run compile
 npm test
 ```
 
-The mock suite covers duel rules, entity choices, permissions, replay protection, HCU and a complete game. Run the Godot
-rules tests with the same Godot version listed below.
+The Hardhat mock suite covers game rules, entity choices, decryption permissions, replay protection, escrow, Arena
+timeouts, leaderboard updates, achievement claims, and homomorphic complexity (HCU). Set `STATIC_ROULETTE_HCU` to a
+writable file path to save the HCU samples.
+
+Use Godot 4.7.2 for the game tests. Put `godot` on your PATH.
+[Godot release](https://github.com/godotengine/godot/releases/tag/4.7.2-stable)
 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://tests/run_tests.gd
 ```
 
-To deploy and run the full-game Sepolia test, set the mnemonic for an account funded with Sepolia ETH and a Sepolia RPC
-endpoint.
+For a fresh Sepolia deployment, set the Hardhat variables with a funded Sepolia account and an RPC endpoint.
 
 ```sh
 npx hardhat vars set MNEMONIC
@@ -140,14 +196,14 @@ npm run deploy:sepolia
 npm run test:sepolia
 ```
 
-Set `STATIC_ROULETTE_METRICS` to a writable file path to save the Sepolia transaction hashes, gas and decrypt timings.
-Set `STATIC_ROULETTE_HCU` to a file path when running the mock suite to save the HCU measurements.
+The deploy scripts create CHIP and the leaderboard, deploy both games, lock the leaderboard writers, fund the PvE house
+with 10 million CHIP, and deploy the achievement collection against those contracts. The Sepolia test submits real
+transactions to play through a PvE duel. Set `STATIC_ROULETTE_METRICS` to a writable file path to record the transaction
+hashes, gas and decryption timings.
 
 ## Web game
 
-Install Node.js 22, Godot 4.7.2, and the matching Web export templates. Make sure `godot` is on your PATH. From the
-repository root, run the following commands.
-[Godot 4.7.2 release](https://github.com/godotengine/godot/releases/tag/4.7.2-stable)
+Install the matching Godot Web export templates. From the repository root, prepare the web project.
 
 ```sh
 cd web
@@ -155,46 +211,40 @@ npm ci
 cp .env.example .env
 ```
 
-In `web/.env`, set `VITE_SEPOLIA_RPC_URL` to a browser-accessible Sepolia endpoint. Set these variables from the same
-Sepolia deployment.
+Set these values in `web/.env`. Use contract addresses from the same deployment.
 
-- `VITE_STATIC_ROULETTE_ADDRESS` for PvE
-- `VITE_STATIC_ROULETTE_ARENA_ADDRESS` for PvP
-- `VITE_STATIC_CHIPS_ADDRESS` for the CHIP token
-- `VITE_STATIC_LEADERBOARD_ADDRESS` for the leaderboard
-- `VITE_STATIC_ACHIEVEMENTS_ADDRESS` for the achievement collection
+| Variable                             | Value                                   | GitHub Actions setting |
+| ------------------------------------ | --------------------------------------- | ---------------------- |
+| `VITE_STATIC_ROULETTE_ADDRESS`       | PvE address                             | Repository variable    |
+| `VITE_STATIC_ROULETTE_ARENA_ADDRESS` | Arena address                           | Repository variable    |
+| `VITE_STATIC_CHIPS_ADDRESS`          | CHIP address                            | Repository variable    |
+| `VITE_STATIC_LEADERBOARD_ADDRESS`    | Leaderboard address                     | Repository variable    |
+| `VITE_STATIC_ACHIEVEMENTS_ADDRESS`   | Achievement collection address          | Repository variable    |
+| `VITE_SEPOLIA_RPC_URL`               | Browser-accessible Sepolia RPC endpoint | Repository secret      |
+
+Vite embeds these values in the public browser bundle. Use a browser RPC key scoped to the deployed site if your RPC
+provider supports origin restrictions.
+
+From `web/`, test the bridge, export the game and preview the build.
 
 ```sh
-godot --headless --path ../game --import
+npm test
 npm run export:game
 npm run build
 npm run preview
 ```
 
-The build output is in `web/dist/`.
-
-To preview a project-path build locally, use the same base for build and preview.
-
-```sh
-npm run build -- --base=/static-roulette/
-npm run preview -- --base=/static-roulette/
-```
-
-Open `http://localhost:4173/static-roulette/` in Chrome.
+Run the Godot import step above before exporting. The build output is in `web/dist/`. Open the URL printed by Vite.
 
 ## Deploy to GitHub Pages
 
-1. In the public repository, open **Settings → Pages** and select **GitHub Actions** as the source.
-2. Under **Settings → Secrets and variables → Actions**, add the five contract addresses above as repository variables.
-   Add the repository secret `VITE_SEPOLIA_RPC_URL` with the Sepolia RPC URL.
-3. Push to `main` or run **Deploy web game to GitHub Pages** from the **Actions** tab. The workflow builds for the path
-   reported by GitHub Pages and publishes `web/dist`. Open the deployment URL from the workflow run.
-
-Vite embeds these values in the public browser bundle, including the RPC URL stored as a GitHub Actions secret. Use a
-browser RPC key restricted to your Pages domain, such as `https://<owner>.github.io`.
+1. In the repository's Pages settings, select **GitHub Actions** as the source.
+2. In **Settings → Secrets and variables → Actions**, add the five address variables and the RPC secret listed above.
+3. Push to `main` or run **Deploy web game to GitHub Pages** from the Actions tab. The workflow uses the base path
+   reported by Pages and publishes `web/dist/`.
 
 ## License
 
-Static Roulette is released under the MIT license. Third-party notices cover the retained Hardhat template code and
-bundled fonts. [MIT license](LICENSE) · [Hardhat template notice](THIRD_PARTY_NOTICES) ·
+Static Roulette is released under the [MIT license](LICENSE). Third-party licenses cover the retained Zama FHEVM Hardhat
+template code and the bundled fonts. [Third-party notices](THIRD_PARTY_NOTICES) ·
 [Font licenses](game/fonts/fusion-pixel/)
