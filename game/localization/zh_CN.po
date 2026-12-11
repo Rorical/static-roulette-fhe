@@ -494,12 +494,6 @@ msgstr "演练指令"
 msgid "LOBBY_RESUME"
 msgstr "继续对局"
 
-msgid "LOBBY_DRILL"
-msgstr "开始演练"
-
-msgid "LOBBY_DRILL_RESUME"
-msgstr "继续演练"
-
 msgid "LOBBY_RECEIVE_ONLY"
 msgstr "仅接收"
 # achievements
@@ -613,3 +607,152 @@ msgstr "完成 10 局游戏。"
 
 msgid "ACHIEVEMENTS_UNLOCKED"
 msgstr "磁带已解锁"
+
+# training
+
+msgid "TRAINING"
+msgstr "训练室"
+
+msgid "TRAINING_TUTORIAL"
+msgstr "新手教程"
+
+msgid "TRAINING_TUTORIAL_RESUME"
+msgstr "继续教程"
+
+msgid "TRAINING_ITEMS"
+msgstr "道具图鉴"
+
+msgid "TRAINING_PRACTICE"
+msgstr "试用关"
+
+msgid "TRAINING_PRIVACY"
+msgstr "谁能知道"
+
+msgid "TRAINING_PREVIOUS"
+msgstr "<  上一件"
+
+msgid "TRAINING_NEXT"
+msgstr "下一件  >"
+
+msgid "TRAINING_ZOOM_IN"
+msgstr "放大"
+
+msgid "TRAINING_ZOOM_OUT"
+msgstr "缩小"
+
+msgid "TRAINING_TOTAL"
+msgstr "磁带总数"
+
+msgid "TRAINING_CONTAMINATED_COUNT"
+msgstr "污染磁带"
+
+msgid "TRAINING_LOAD"
+msgstr "装载配比"
+
+msgid "TRAINING_RESTOCK"
+msgstr "补给道具"
+
+msgid "TRAINING_RESET"
+msgstr "重置对局"
+
+msgid "TRAINING_YOUR_TURN"
+msgstr "你的回合"
+
+msgid "TRAINING_ENTITY_TURN"
+msgstr "实体回合"
+
+msgid "TRAINING_LOAD_COUNTS"
+msgstr "第 %d 轮  ·  ○ 白噪声 %d  ● 污染 %d"
+
+msgid "TRAINING_ORDER"
+msgstr "作弊 · 播放顺序   %s"
+
+msgid "TRAINING_CHEAT_OFF"
+msgstr "顺序作弊\n关"
+
+msgid "TRAINING_CHEAT_ON"
+msgstr "顺序作弊\n开"
+
+msgid "TRAINING_SCOPE_EFFECT"
+msgstr "读取卡座中磁带的类型。读数会保留在这盘磁带上，直到它被播放或弹出。"
+
+msgid "TRAINING_SCOPE_PRIVACY"
+msgstr "双方都能看到你使用示波器。只有你能看到这次读数。对方已经读过这盘磁带的话，仍保留自己的读数。"
+
+msgid "TRAINING_LOG_EFFECT"
+msgstr "从后面的队列里随机读取最多两盘你还没查过的磁带。没有可读的磁带时，托盘有空位就抽一件道具。"
+
+msgid "TRAINING_LOG_PRIVACY"
+msgstr "只有你能看到读数。在线对局中，双方都能看到你检查了哪些位置。"
+
+msgid "TRAINING_DEGAUSS_EFFECT"
+msgstr "弹出卡座里的磁带，有空位就抽一件道具。弹出最后一盘磁带会开始新一轮。"
+
+msgid "TRAINING_DEGAUSS_PRIVACY"
+msgstr "双方都能在废带托盘看到弹出的磁带类型。"
+
+msgid "TRAINING_OVERWRITE_EFFECT"
+msgstr "把卡座里的磁带变成污染磁带。被磁头改过的磁带，即使开着功放也只造成普通伤害。"
+
+msgid "TRAINING_OVERWRITE_PRIVACY"
+msgstr "双方都能看到红色标签。教程和在线对局中，首次覆写的人会私下知道磁带是否发生变化。试用关显示红色标签。"
+
+msgid "TRAINING_JAMMER_EFFECT"
+msgstr "锁住对方的道具，直到对方交出回合。对方仍能播放磁带。对方用耳机听到白噪声时，干扰会继续。"
+
+msgid "TRAINING_JAMMER_PRIVACY"
+msgstr "双方都能看到干扰状态。"
+
+msgid "TRAINING_HOOK_EFFECT"
+msgstr "随机摧毁对方托盘里的一件道具。抓钩不会被摧毁。对方托盘里必须有可抓取的道具。"
+
+msgid "TRAINING_HOOK_PRIVACY"
+msgstr "双方都能看到哪件道具被摧毁。"
+
+msgid "TRAINING_AMP_EFFECT"
+msgstr "原本就被污染的磁带经扩音器播放时，伤害加倍。目标若撑过这一击，你就掉一格。功放持续到你交出回合。"
+
+msgid "TRAINING_AMP_PRIVACY"
+msgstr "双方都能看到功放指示灯和两只仪表的变化。"
+
+msgid "TRAINING_EARPLUGS_EFFECT"
+msgstr "恢复一格。只有在过载前且未满五格时才可使用。"
+
+msgid "TRAINING_EARPLUGS_PRIVACY"
+msgstr "双方都能看到你的仪表回升。"
+
+msgid "TRAINING_SPEAKER_EFFECT"
+msgstr "把卡座里的磁带放给对面听。污染磁带让对方掉一格。无论播放哪种磁带，回合都会交给对方。"
+
+msgid "TRAINING_HEADPHONES_EFFECT"
+msgstr "把卡座里的磁带放给自己听。白噪声让你继续行动。污染会让你掉一格，并把回合交给对方。"
+
+msgid "TRAINING_PLAY_PRIVACY"
+msgstr "磁带播放后，双方都知道它的类型，也能在废带托盘查看。"
+
+msgid "TRAINING_WHITE"
+msgstr "白噪声磁带"
+
+msgid "TRAINING_DIRTY"
+msgstr "污染磁带"
+
+msgid "TRAINING_WHITE_EFFECT"
+msgstr "蓝色标签代表白噪声。双方都不会掉格。用耳机播放时，你可以继续行动。"
+
+msgid "TRAINING_DIRTY_EFFECT"
+msgstr "红色标签代表污染。正常播放时，听到它的一方会掉一格。"
+
+msgid "TRAINING_TAPE_PRIVACY"
+msgstr "双方都能看到新一轮的两种磁带数量。顺序保密。磁带播放或弹出后，双方都能看到它最终的类型。"
+
+msgid "TRAINING_METER_EFFECT"
+msgstr "对局从五格开始。任意一方归零，对局就结束。小灯亮在哪一侧，就轮到哪一侧。"
+
+msgid "TRAINING_METER_PRIVACY"
+msgstr "双方都能看到两只仪表和各自的回合灯。"
+
+msgid "TRAINING_OVERLOAD_EFFECT"
+msgstr "任意一方剩两格或更少，就会进入过载，持续到对局结束。耳塞失效。之后至少一半磁带受污染，同时仍有白噪声磁带。"
+
+msgid "TRAINING_OVERLOAD_PRIVACY"
+msgstr "双方都能看到红色警灯和每轮装载的磁带数量。"
