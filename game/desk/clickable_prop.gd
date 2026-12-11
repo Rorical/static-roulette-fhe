@@ -14,6 +14,7 @@ const HOVER_LIFT := 0.015
 ## Whether a click does anything. A disabled prop can still be pointed at.
 var is_enabled := false: set = set_enabled
 var is_hovered := false
+var _pulse: Tween
 
 @onready var _look: Node3D = $Look
 
@@ -37,9 +38,17 @@ func set_enabled(value: bool) -> void:
 
 ## Swells and settles, to show that this prop is being operated.
 func play_pulse() -> void:
-	var tween := create_tween()
-	tween.tween_property(_look, "scale", Vector3.ONE * 1.12, 0.1)
-	tween.tween_property(_look, "scale", Vector3.ONE, 0.35)
+	if _pulse:
+		_pulse.kill()
+	_pulse = create_tween()
+	_pulse.tween_property(_look, "scale", Vector3.ONE * 1.12, 0.1)
+	_pulse.tween_property(_look, "scale", Vector3.ONE, 0.35)
+
+
+func reset_pulse() -> void:
+	if _pulse:
+		_pulse.kill()
+	_look.scale = Vector3.ONE
 
 
 func _set_hovered(value: bool) -> void:

@@ -110,6 +110,16 @@ func add_trauma(amount: float) -> void:
 	_trauma = minf(_trauma + amount, 1.0)
 
 
+func reset_motion() -> void:
+	if _focus_tween:
+		_focus_tween.kill()
+	if _lean_tween:
+		_lean_tween.kill()
+	_focus_weight = 0.0
+	_lean = Vector3.ZERO
+	_trauma = 0.0
+
+
 func _restart(tween: Tween) -> Tween:
 	if tween != null:
 		tween.kill()

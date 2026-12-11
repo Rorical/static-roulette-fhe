@@ -32,6 +32,9 @@ var hovered_prop: ClickableProp
 ## The round whose tapes are on the rack.
 var _loaded_round := 0
 var _moves: ItemMoves
+var _action_token := 0
+var _headphone_motion: Tween
+var _headphone_rest: Array[Transform3D] = []
 
 @onready var _lamp_light: SpotLight3D = $LampLight
 ## The lamp's light thrown back up off the desk, which is all that lights the
@@ -51,6 +54,8 @@ func _ready() -> void:
 	_lamp_light.global_position = ($Lamp/LightAnchor as Node3D).global_position
 	_lamp_light.look_at(to_global(LAMP_AIM))
 	_moves = ItemMoves.new(self, _rack, _speaker, _trays, _seats)
+	for headphones in _headphones:
+		_headphone_rest.append(headphones.transform)
 	_trays[PLAYER_SIDE].item_clicked.connect(
 		func(item: Item.Type) -> void: action_chosen.emit(DuelAction.use_item(item))
 	)
@@ -116,6 +121,7 @@ func hide_markings() -> void:
 ## still shows the state the action was taken in. `destroyed_item` is what a
 ## grapple hook took from the opponent, or NO_ITEM.
 func play_action(action: DuelAction, side: int, tape: Tape, destroyed_item: int) -> void:
+	var token := _action_token
 	match action.kind:
 		DuelAction.Kind.USE_ITEM:
 			var prop := _trays[side].take(action.item)
@@ -125,10 +131,25 @@ func play_action(action: DuelAction, side: int, tape: Tape, destroyed_item: int)
 			await _moves.play(prop, side, tape, target)
 		DuelAction.Kind.PLAY_TO_SPEAKER:
 			await _speaker.aim_at(_seats[1 - side].global_position)
+			if token != _action_token:
+				return
 			await _play_tape(tape, side, _speaker, true)
-			_speaker.return_to_rest()
+			if token == _action_token:
+				_speaker.return_to_rest()
 		DuelAction.Kind.PLAY_TO_HEADPHONES:
-			await _play_through_headphones(tape, side)
+			await _play_through_headphones(token, tape, side)
+
+
+func cancel_action() -> void:
+	_action_token += 1
+	_moves.cancel()
+	_speaker.reset_motion()
+	_rack.reset_motion()
+	if _headphone_motion:
+		_headphone_motion.kill()
+	for side in _headphones.size():
+		_headphones[side].transform = _headphone_rest[side]
+		_headphones[side].reset_pulse()
 
 
 func _play_tape(tape: Tape, side: int, through: ClickableProp, is_through_speaker: bool) -> void:
@@ -141,25 +162,32 @@ func _play_tape(tape: Tape, side: int, through: ClickableProp, is_through_speake
 ## The headphones come up to be seen, then go on. The player's pair is held
 ## square to the camera first, then passes over the head out of view; the
 ## entity's pair hangs in front of it while the tape plays.
-func _play_through_headphones(tape: Tape, side: int) -> void:
+func _play_through_headphones(token: int, tape: Tape, side: int) -> void:
 	var headphones := _headphones[side]
 	var resting := headphones.global_transform
 	var seat := _seats[side].global_position
 	var facing := resting.basis if side == ENTITY_SIDE else Basis.IDENTITY
 	var showing := Transform3D(facing, seat + SHOWING_OFFSETS[side])
 	await _move_prop(headphones, showing)
+	if token != _action_token:
+		return
 	if side == PLAYER_SIDE:
 		await _move_prop(headphones, Transform3D(facing, seat + WORN_OFFSET))
+		if token != _action_token:
+			return
 	await _play_tape(tape, side, headphones, false)
+	if token != _action_token:
+		return
 	if side == PLAYER_SIDE:
 		await _move_prop(headphones, showing)
-	await _move_prop(headphones, resting)
+	if token == _action_token:
+		await _move_prop(headphones, resting)
 
 
 func _move_prop(prop: Node3D, target: Transform3D) -> void:
-	var tween := create_tween()
-	tween.tween_property(prop, "global_transform", target, HEADPHONES_SECONDS).set_trans(Tween.TRANS_CUBIC)
-	await tween.finished
+	_headphone_motion = create_tween()
+	_headphone_motion.tween_property(prop, "global_transform", target, HEADPHONES_SECONDS).set_trans(Tween.TRANS_CUBIC)
+	await _headphone_motion.finished
 
 
 func _show_sides(duel: Duel, accepts_input: bool, animate := true) -> void:

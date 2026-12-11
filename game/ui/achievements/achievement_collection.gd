@@ -139,7 +139,7 @@ func wallet_generation() -> int:
 
 
 ## Forward decoded packets from the existing bridge poller.
-func receive_bridge_message(message: Dictionary, generation := -1) -> void:
+func receive_bridge_message(message: Dictionary, generation := -1, announce_unlock := true) -> void:
 	if generation != -1 and generation != _wallet_generation:
 		return
 	match message.get("type"):
@@ -151,7 +151,7 @@ func receive_bridge_message(message: Dictionary, generation := -1) -> void:
 				_verify_claim = false
 			_refresh()
 		"achievementUnlockable":
-			_show_unlock(message)
+			_show_unlock(message, announce_unlock)
 		"idle", "error":
 			match message.get("command"):
 				"claimAchievement":
@@ -226,20 +226,27 @@ func _apply_snapshot(items: Array) -> void:
 	_items = snapshot
 
 
-func _show_unlock(message: Dictionary) -> void:
+func _show_unlock(message: Dictionary, announce: bool) -> void:
 	var id := int(message.id)
 	if not CATALOG.ENTRIES.has(id):
 		return
 	var item: Dictionary = _items.get(id, {})
 	if item.get("owned", false):
 		return
+	_unlock_hints[id] = message
+	_items[id] = _with_unlock(item, message)
+	if announce:
+		_announce_unlock(id)
+	else:
+		_refresh()
+
+
+func _announce_unlock(id: int) -> void:
 	if not _announced.has(id):
 		_announced[id] = true
 		_rack.signal_unlock(id)
 		if not _open:
 			_selected = id
-	_unlock_hints[id] = message
-	_items[id] = _with_unlock(item, message)
 	_refresh()
 
 

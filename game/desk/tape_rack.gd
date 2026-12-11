@@ -19,6 +19,9 @@ var _spent_cassettes: Dictionary[Tape, Cassette] = {}
 var _home_cells: Dictionary[Tape, int] = {}
 var _spent_count := 0
 var _tape_in_deck: Tape
+var _lid_motion: Tween
+var _key_motion: Dictionary[Node3D, Tween] = {}
+var _key_rest: Dictionary[Node3D, float] = {}
 
 @onready var _deck: Node3D = $Deck
 @onready var _deck_slot: Node3D = $Deck/TapeSlot
@@ -123,11 +126,25 @@ func eject(tape: Tape) -> void:
 
 func press_key(key_name: StringName) -> void:
 	var key: Node3D = _deck.get_node(NodePath(key_name))
-	var rest_y := key.position.y
+	if _key_motion.has(key):
+		_key_motion[key].kill()
+	else:
+		_key_rest[key] = key.position.y
+	var rest_y := _key_rest[key]
 	var tween := create_tween()
+	_key_motion[key] = tween
 	tween.tween_property(key, "position:y", rest_y - KEY_TRAVEL, 0.06)
 	tween.tween_interval(0.2)
 	tween.tween_property(key, "position:y", rest_y, 0.1)
+
+
+func reset_motion() -> void:
+	if _lid_motion:
+		_lid_motion.kill()
+	_lid.rotation.x = 0.0
+	for key in _key_motion:
+		_key_motion[key].kill()
+		key.position.y = _key_rest[key]
 
 
 ## A point just above the tape in the deck, in world space.
@@ -142,10 +159,12 @@ func probe_point(side: int) -> Vector3:
 
 ## Opens the lid while one tape slides out and the next slides in.
 func _cycle_lid() -> void:
-	var tween := create_tween()
-	tween.tween_property(_lid, "rotation:x", LID_OPEN_ANGLE, LID_SECONDS).set_trans(Tween.TRANS_CUBIC)
-	tween.tween_interval(Cassette.SLIDE_SECONDS + 0.1)
-	tween.tween_property(_lid, "rotation:x", 0.0, LID_SECONDS).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	if _lid_motion:
+		_lid_motion.kill()
+	_lid_motion = create_tween()
+	_lid_motion.tween_property(_lid, "rotation:x", LID_OPEN_ANGLE, LID_SECONDS).set_trans(Tween.TRANS_CUBIC)
+	_lid_motion.tween_interval(Cassette.SLIDE_SECONDS + 0.1)
+	_lid_motion.tween_property(_lid, "rotation:x", 0.0, LID_SECONDS).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 
 
 func _cell_position(tray: Node3D, cell: int) -> Vector3:

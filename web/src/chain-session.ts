@@ -169,7 +169,9 @@ export class ChainSession {
     if (receipt?.status !== 1 && !this.superseded(player, pending)) {
       throw new InterfaceError("ERR_TX_FAILED");
     }
-    if (pending.intent === "claimAchievement") await this.loadAchievements();
+    if (pending.intent === "claimAchievement") {
+      this.emit({ type: "achievementClaimRecovered", address: player.wallet.address });
+    }
     if (this.selected(player)?.view?.status !== Status.Finished) this.updateBalance(player);
     return true;
   }

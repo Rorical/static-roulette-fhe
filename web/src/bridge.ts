@@ -178,7 +178,8 @@ export function createBridge() {
   }, 1_500);
 
   return {
-    connectWallet: () => run("connectWallet", (chain) => chain.resume()),
+    connectWallet: (reopenDesk = false) => run("connectWallet", (chain) =>
+      chain.resume(undefined, true, reopenDesk)),
     faucet: () => run("faucet", (chain) => chain.faucet()),
     approveOperator: (mode: "pve" | "arena", approved = true) => run("approveOperator", (chain) => {
       if (mode !== "pve" && mode !== "arena") throw new InterfaceError("ERR_INPUT");

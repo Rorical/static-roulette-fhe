@@ -8,6 +8,7 @@ const NEEDLE_SWING := deg_to_rad(55.0)
 const LAMP_ON := Color(1.0, 0.55, 0.1)
 
 var _lamp_material := StandardMaterial3D.new()
+var _needle_motion: Tween
 
 @onready var _needle: Node3D = $Model/NeedlePivot
 @onready var _turn_lamp: MeshInstance3D = $Model/TurnLamp
@@ -24,11 +25,13 @@ func _ready() -> void:
 
 
 func show_sanity(sanity: int, animate := true) -> void:
+	if _needle_motion:
+		_needle_motion.kill()
 	if not animate:
 		_needle.rotation.z = _needle_angle(sanity)
 		return
-	var tween := create_tween()
-	tween.tween_property(_needle, "rotation:z", _needle_angle(sanity), 0.6).set_trans(Tween.TRANS_BACK)
+	_needle_motion = create_tween()
+	_needle_motion.tween_property(_needle, "rotation:z", _needle_angle(sanity), 0.6).set_trans(Tween.TRANS_BACK)
 
 
 func show_turn(is_their_turn: bool) -> void:

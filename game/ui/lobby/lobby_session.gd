@@ -20,6 +20,7 @@ var won := false
 var wallet_request: Dictionary = {}
 var needs_funds := false
 var recovery_error := ""
+var pve_progress_pending := false
 var tx_hash := ""
 var pending := ""
 var error := ""
@@ -71,7 +72,10 @@ func receive_message(message: Dictionary, wallet_token: int, desk_token: int) ->
 				return false
 			needs_funds = required
 		"deskReset":
+			var follows_entry := pending in ["startPve", "resume"] and _scope_current(_pending_scope)
 			_clear_desk()
+			if follows_entry:
+				_pending_scope.desk = _desk_token
 		"invite":
 			if not active_match.is_empty() or not queue.is_empty():
 				return false
@@ -87,12 +91,15 @@ func receive_message(message: Dictionary, wallet_token: int, desk_token: int) ->
 		"state":
 			if not _matches_desk(message):
 				return false
+			var was_pending := pve_progress_pending
+			pve_progress_pending = message.mode == "pve" and int(message.view.status) == 1 \
+				and (int(message.view.get("pending", 0)) != 0 or int(message.view.get("activeSide", 0)) != 0)
 			if _restore_verdict and int(message.view.status) == 2:
 				return show_result(_desk_token, int(message.view.winner) == int(active_match.seat))
 			elif int(message.view.status) == 3:
 				open_lobby("")
 				return true
-			return false
+			return was_pending != pve_progress_pending
 		"stake":
 			if message.mode != "pve" or not _matches_desk(message):
 				return false
@@ -139,7 +146,7 @@ func _receive_wallet(message: Dictionary) -> bool:
 			tx_hash = ""
 		if previous_address != null or not active_match.is_empty() or not queue.is_empty():
 			_clear_desk()
-		elif pending == "connectWallet" and _pending_scope.wallet == _wallet_token - 1:
+		elif pending in ["connectWallet", "resume"] and _pending_scope.wallet == _wallet_token - 1:
 			_pending_scope.wallet = _wallet_token
 	needs_funds = funding_required
 	if message.sessionFunded and recovery_error == "ERR_FUNDS":
@@ -151,7 +158,11 @@ func _receive_wallet(message: Dictionary) -> bool:
 func _receive_match(message: Dictionary) -> void:
 	var new_desk := not _matches_desk(message)
 	if new_desk:
+		var owns_match: bool = (pending == "resume" or (pending == "startPve" and message.mode == "pve")) \
+			and _scope_current(_pending_scope)
 		_clear_desk()
+		if owns_match:
+			_pending_scope.desk = _desk_token
 		page = Page.DUEL
 		invite_id = ""
 	_restore_verdict = (new_desk and message.terminal) or _restore_verdict
@@ -176,6 +187,7 @@ func _clear_desk() -> void:
 	_restore_verdict = false
 	error = ""
 	recovery_error = ""
+	pve_progress_pending = false
 	page = Page.INVITE if not invite_id.is_empty() else Page.MODES
 	desk_cleared.emit()
 
@@ -221,12 +233,12 @@ func _receive_completion(message: Dictionary) -> bool:
 			error = message.message
 		_copy_scope.clear()
 		return true
-	if failed and command in ["invite", "recover", "observe", "settle"]:
+	if failed and command in ["invite", "boot", "recover", "observe", "settle"]:
 		if command == "invite":
 			error = message.message
 		else:
 			# An observer can finish unwinding after the bridge invalidates its wallet.
-			if not wallet.get("connected", false) or message.message == "ERR_WALLET_CHANGED":
+			if message.message == "ERR_WALLET_CHANGED" or (command != "boot" and not wallet.get("connected", false)):
 				return false
 			recovery_error = message.message
 			needs_funds = needs_funds or message.needsFunds
@@ -242,7 +254,10 @@ func _receive_completion(message: Dictionary) -> bool:
 		var wallet_command := command in ["connectWallet", "approveOperator", "fund", "recoverWalletRequest"]
 		var current: bool = scope.wallet == _wallet_token and (wallet_command or _scope_current(scope))
 		if current and (command != "cancelQueue" or queue.get("status") == "waiting"):
-			error = message.message
+			if page == Page.DUEL and command in ["startPve", "resume"]:
+				recovery_error = message.message
+			else:
+				error = message.message
 			needs_funds = needs_funds or message.needsFunds
 		return true
 	if command == "recoverWalletRequest" and scope.wallet == _wallet_token and wallet_request.get("id") == scope.request_id:
@@ -250,7 +265,8 @@ func _receive_completion(message: Dictionary) -> bool:
 		recovery_error = ""
 		tx_hash = ""
 	if command == "resume" and scope.wallet == _wallet_token and not scope.get("recovery_failed", false):
-		recovery_error = ""
+		if not pve_progress_pending:
+			recovery_error = ""
 		if not scope.get("wallet_request_seen", false):
 			wallet_request.clear()
 			tx_hash = ""

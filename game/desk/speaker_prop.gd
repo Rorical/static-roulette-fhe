@@ -12,6 +12,7 @@ const LAMP_ON := Color(1.0, 0.3, 0.05)
 var is_amplified := false: set = set_amplified
 
 var _lamp_material := StandardMaterial3D.new()
+var _turn: Tween
 
 @onready var _swivel: Node3D = $Look/Model/Swivel
 @onready var _amp_lamp: MeshInstance3D = $Look/Model/Swivel/AmpLamp
@@ -45,10 +46,19 @@ func return_to_rest() -> void:
 	_turn_to(RESTING_YAW)
 
 
+func reset_motion() -> void:
+	if _turn:
+		_turn.kill()
+	_swivel.rotation.y = RESTING_YAW
+	reset_pulse()
+
+
 ## Turns the short way round, so the horn never sweeps past the player on
 ## its way to the entity.
 func _turn_to(yaw: float) -> void:
 	var target := _swivel.rotation.y + wrapf(yaw - _swivel.rotation.y, -PI, PI)
-	var tween := create_tween()
-	tween.tween_property(_swivel, "rotation:y", target, TURN_SECONDS).set_trans(Tween.TRANS_CUBIC)
-	await tween.finished
+	if _turn:
+		_turn.kill()
+	_turn = create_tween()
+	_turn.tween_property(_swivel, "rotation:y", target, TURN_SECONDS).set_trans(Tween.TRANS_CUBIC)
+	await _turn.finished

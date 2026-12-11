@@ -1,4 +1,4 @@
-[gd_scene load_steps=22 format=3]
+[gd_scene load_steps=23 format=3]
 
 [ext_resource type="PackedScene" path="res://entities/unnamable/unnamable.tscn" id="1_entity"]
 [ext_resource type="Shader" path="res://rendering/vhs.gdshader" id="3_vhs"]
@@ -18,6 +18,7 @@
 [ext_resource type="PackedScene" path="res://ui/lobby/lobby_props.tscn" id="16_lobby_props"]
 [ext_resource type="PackedScene" path="res://ui/board/terminal.tscn" id="17_terminal"]
 [ext_resource type="Script" path="res://room/room_archive.gd" id="18_archive"]
+[ext_resource type="Script" path="res://room/desk_stations.gd" id="19_stations"]
 
 [sub_resource type="Environment" id="environment"]
 background_mode = 1
@@ -140,6 +141,12 @@ omni_range = 1.4
 
 [node name="TimeoutSwitch" parent="World/Viewport/Desk" instance=ExtResource("13_cutoff")]
 position = Vector3(0.405, 0.0, 0.592)
+
+[node name="Stations" type="Node3D" parent="World/Viewport/Desk"]
+visible = false
+position = Vector3(0.36, 0.064, 0.278)
+rotation_degrees = Vector3(27, 0, 0)
+script = ExtResource("19_stations")
 
 [node name="TurnClock" parent="World/Viewport" node_paths=PackedStringArray("wall_clock", "cutoff_switch") instance=ExtResource("12_turn_clock")]
 position = Vector3(0.9, 0.990, -2.91)

@@ -8,8 +8,8 @@ extends RefCounted
 const SCOPE_SCREEN := preload("res://desk/scope_screen.gdshader")
 const PULSE_COLOR := Color(1.0, 0.6, 0.2)
 
-## Holds effects that belong to no prop, such as the jammer's rings.
-var _stage: Node3D
+## Holds the detached props and effects of the active move.
+var _stage := Node3D.new()
 var _rack: TapeRack
 var _speaker: SpeakerProp
 var _trays: Array[ItemTray]
@@ -17,7 +17,7 @@ var _seats: Array[Marker3D]
 
 
 func _init(stage: Node3D, rack: TapeRack, speaker: SpeakerProp, trays: Array[ItemTray], seats: Array[Marker3D]) -> void:
-	_stage = stage
+	stage.add_child(_stage)
 	_rack = rack
 	_speaker = speaker
 	_trays = trays
@@ -27,6 +27,9 @@ func _init(stage: Node3D, rack: TapeRack, speaker: SpeakerProp, trays: Array[Ite
 ## `tape` is the tape that was in the deck when the item was used; `target`
 ## is the opponent's prop a grapple hook took, if any.
 func play(prop: ItemProp, side: int, tape: Tape, target: ItemProp) -> void:
+	prop.reparent(_stage)
+	if target:
+		target.reparent(_stage)
 	match prop.item:
 		Item.Type.OSCILLOSCOPE:
 			await _oscilloscope(prop, side, tape)
@@ -45,6 +48,13 @@ func play(prop: ItemProp, side: int, tape: Tape, target: ItemProp) -> void:
 		Item.Type.EARPLUGS:
 			await _earplugs(prop, side)
 	await prop.vanish()
+
+
+func cancel() -> void:
+	for effect: Node3D in _stage.get_children():
+		effect.hide()
+		effect.process_mode = Node.PROCESS_MODE_DISABLED
+		effect.queue_free()
 
 
 ## Clipped on beside the deck, it draws the tape's waveform on its screen.
@@ -170,4 +180,6 @@ func _send_pulse(origin: Node3D, destination: Vector3) -> void:
 
 
 func _wait(node: Node, seconds: float) -> void:
-	await node.get_tree().create_timer(seconds).timeout
+	var delay := node.create_tween()
+	delay.tween_interval(seconds)
+	await delay.finished

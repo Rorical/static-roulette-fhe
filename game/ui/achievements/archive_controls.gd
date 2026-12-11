@@ -8,13 +8,14 @@ signal activated
 
 const RACK := preload("res://props/achievements/archive_rack.gd")
 const CATALOG := preload("res://ui/achievements/achievement_catalog.gd")
+const PropEntry := preload("res://ui/prop_entry.gd")
 const PAPER := Color("#eee0be")
 const AMBER := Color("#ffbf67")
 const INK := Color("#1c1710")
 
 var _slots: Dictionary[int, Button] = {}
 var _names: Dictionary[int, Label] = {}
-var _entry: Button
+var _entry: PropEntry
 var _back: Button
 var _heading: Label
 var _count: Label
@@ -31,7 +32,8 @@ func _ready() -> void:
 	_selection.bg_color = Color(0, 0, 0, 0)
 	_selection.border_color = AMBER
 	_selection.set_border_width_all(1)
-	_entry = _key(self, true)
+	_entry = PropEntry.new()
+	add_child(_entry)
 	_entry.pressed.connect(entered.emit)
 	_detail = Control.new()
 	_detail.mouse_filter = MOUSE_FILTER_IGNORE
@@ -67,10 +69,10 @@ func update_display(
 	action_disabled: bool
 ) -> void:
 	_detail.visible = open
-	_entry.visible = not open
-	_entry.tooltip_text = tr("ACHIEVEMENTS_ARCHIVE")
-	_entry.accessibility_name = _entry.tooltip_text
-	_heading.text = _entry.tooltip_text
+	if open:
+		_entry.hide()
+	_entry.accessibility_name = tr("ACHIEVEMENTS_ARCHIVE")
+	_heading.text = _entry.accessibility_name
 	_back.tooltip_text = tr("ACHIEVEMENTS_BACK")
 	_back.accessibility_name = _back.tooltip_text
 	var owned_text := "%02d" % owned_count if owned_count >= 0 else "–"
@@ -98,7 +100,7 @@ func project(rack: RACK, camera: Camera3D, open: bool) -> void:
 	var unit := size.x / float(get_window().size.x)
 	var cabinet := rack.face_bounds("Cabinet")
 	if not open:
-		_project_entry(rack, camera, cabinet, unit)
+		_project_entry(rack, camera, cabinet)
 		return
 	var rack_rect := _project_rect(rack, camera, cabinet)
 	var scale_factor := rack_rect.size.x / (362.0 * unit)
@@ -137,15 +139,12 @@ func _layout_header(bounds: Rect2, unit: float, scale_factor: float) -> void:
 	_place(_back, Rect2(back_origin, Vector2.ONE * back_width))
 
 
-func _project_entry(rack: RACK, camera: Camera3D, cabinet: AABB, unit: float) -> void:
+func _project_entry(rack: RACK, camera: Camera3D, cabinet: AABB) -> void:
 	var center := rack.to_global(cabinet.get_center())
-	var facing_camera := rack.global_basis.z.dot(camera.global_position - center) > 0.0
-	_entry.visible = facing_camera and not camera.is_position_behind(center)
-	if not _entry.visible:
+	if rack.global_basis.z.dot(camera.global_position - center) <= 0.0:
+		_entry.hide()
 		return
-	var hit_box := _minimum_touch_rect(_project_rect(rack, camera, cabinet), unit)
-	_entry.visible = Rect2(Vector2.ZERO, size).has_point(hit_box.get_center())
-	_place(_entry, hit_box)
+	_entry.project(rack, camera, cabinet)
 
 
 func _layout_reader(bounds: Rect2, unit: float, scale_factor: float) -> void:
@@ -173,11 +172,6 @@ func _project_rect(rack: RACK, camera: Camera3D, bounds: AABB) -> Rect2:
 	var top_left := camera.unproject_position(rack.to_global(Vector3(bounds.position.x, bounds.end.y, bounds.end.z)))
 	var bottom_right := camera.unproject_position(rack.to_global(Vector3(bounds.end.x, bounds.position.y, bounds.end.z)))
 	return Rect2(top_left * size / frame, (bottom_right - top_left) * size / frame).abs()
-
-
-func _minimum_touch_rect(rect: Rect2, unit: float) -> Rect2:
-	var target_size := rect.size.max(Vector2.ONE * 44.0 * unit)
-	return Rect2(rect.get_center() - target_size * 0.5, target_size)
 
 
 func _place(control: Control, rect: Rect2) -> void:

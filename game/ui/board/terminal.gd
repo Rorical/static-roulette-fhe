@@ -14,6 +14,7 @@ signal inspection_changed(open: bool)
 const Board := preload("res://ui/board/leaderboard.gd")
 const Wallet := preload("res://ui/wallet/wallet_readout.gd")
 const Roll := preload("res://ui/board/roll_readout.gd")
+const PropEntry := preload("res://ui/prop_entry.gd")
 const FACE_SIZE := Vector2(1.19, 1.5283)
 const GLASS_DEPTH := 0.197
 
@@ -38,7 +39,8 @@ var _page_requested := false
 var _game_mode := ""
 var _game_id := ""
 var _dispatch: Callable
-var _ignore_release := false
+var _entry: PropEntry
+var _housing_bounds: AABB
 
 @onready var _screen: SubViewport = $Screen
 @onready var _board: Board = $Screen/Leaderboard
@@ -46,6 +48,7 @@ var _ignore_release := false
 @onready var _roll: Roll = $Screen/Roll
 @onready var _glass: MeshInstance3D = $Glass
 @onready var _camera: Camera3D = $InspectionCamera
+@onready var _housing: Node3D = $Housing
 
 
 func _ready() -> void:
@@ -57,6 +60,9 @@ func _ready() -> void:
 	_board.exit_requested.connect(inspect.bind(false))
 	_wallet.command_requested.connect(_request_wallet)
 	_roll.transaction_requested.connect(_open_transaction)
+	for mesh: MeshInstance3D in _housing.find_children("*", "MeshInstance3D", true, false):
+		var bounds := (_housing.global_transform.affine_inverse() * mesh.global_transform) * mesh.get_aabb()
+		_housing_bounds = bounds if not _housing_bounds.has_volume() else _housing_bounds.merge(bounds)
 
 
 func bind_view(world_container: SubViewportContainer) -> void:
@@ -66,6 +72,10 @@ func bind_view(world_container: SubViewportContainer) -> void:
 		_pointer = PointerRelay.new()
 		_pointer.route = _route_input
 		_world_view.add_child(_pointer)
+		_entry = PropEntry.new()
+		_entry.accessibility_name = tr("BOARD_WALLET")
+		_entry.pressed.connect(inspect.bind(true))
+		_world_view.add_child(_entry)
 		_world_view.resized.connect(_fit_camera)
 	_fit_camera()
 
@@ -82,6 +92,18 @@ func set_wallet_blocked(blocked: bool) -> void:
 func _exit_tree() -> void:
 	if is_instance_valid(_pointer):
 		_pointer.queue_free()
+	if is_instance_valid(_entry):
+		_entry.queue_free()
+
+
+func _process(_delta: float) -> void:
+	if not is_instance_valid(_entry):
+		return
+	var camera := get_viewport().get_camera_3d()
+	if _inspection_enabled and not _inspecting and camera != null:
+		_entry.project(_housing, camera, _housing_bounds)
+	else:
+		_entry.hide()
 
 
 func set_inspection_enabled(enabled: bool) -> void:
@@ -178,7 +200,7 @@ func _fit_camera() -> void:
 
 
 func _route_input(event: InputEvent) -> void:
-	if not _inspection_enabled or _world_view == null or not is_visible_in_tree():
+	if not _inspecting or not _inspection_enabled or not is_visible_in_tree():
 		return
 	if event is InputEventMouse:
 		_route_mouse(event)
@@ -192,18 +214,7 @@ func _route_input(event: InputEvent) -> void:
 
 func _route_mouse(event: InputEventMouse) -> void:
 	var point := _screen_point(event.position)
-	var button := event as InputEventMouseButton
-	var left := button != null and button.button_index == MOUSE_BUTTON_LEFT
-	if not _inspecting:
-		if left and button.pressed and Rect2(Vector2.ZERO, _screen.size).has_point(point):
-			get_window().set_input_as_handled()
-			_ignore_release = true
-			inspect(true)
-		return
 	get_window().set_input_as_handled()
-	if left and not button.pressed and _ignore_release:
-		_ignore_release = false
-		return
 	var forwarded := event.duplicate() as InputEventMouse
 	forwarded.position = point
 	forwarded.global_position = point

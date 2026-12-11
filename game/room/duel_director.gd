@@ -24,11 +24,14 @@ const HEADPHONES_LEAN := Vector3(0.0, -0.025, -0.02)
 
 signal command_requested(command: String, arguments: Array)
 signal verdict(mode: String, game_id: String, won: bool)
+signal _replay_resumed
 
 var _chain := ChainDuelSource.new()
 var _messages: Array[Dictionary] = []
 var _replaying := false
-var _reset_queued := false
+var _desk_token := 0
+var _pause: Tween
+var _flash: Tween
 var _funded := false
 var _blocked := true
 var _desk_has_input := false
@@ -46,26 +49,32 @@ func _ready() -> void:
 
 
 ## Shows how many tapes of each kind the round holds, then hides which is which.
-func _begin_round(duel: Duel, contaminated_count := -1, full_round: Array[Tape] = []) -> void:
+func _begin_round(token: int, duel: Duel, contaminated_count: int, full_round: Array[Tape] = []) -> void:
 	desk.set_out_round(duel, contaminated_count, full_round)
 	sounds.play_deck_clunk()
 	camera.focus_on(desk.rack_focus_point(), RACK_FOCUS_WEIGHT)
 	await _wait(ROUND_REVEAL_SECONDS)
+	if token != _desk_token:
+		return
 	desk.hide_markings()
 	sounds.play_tape_rattle()
 	await _wait(SHUFFLE_SECONDS)
-	camera.release_focus()
+	if token == _desk_token:
+		camera.release_focus()
 
 
-func _animate_action(action: DuelAction, side: int, tape: Tape, destroyed_item: int) -> void:
+func _animate_action(token: int, action: DuelAction, side: int, tape: Tape, destroyed_item: int) -> void:
 	if action.kind == DuelAction.Kind.USE_ITEM:
 		sounds.play_item(action.item)
 	var is_wearing_headphones := action.kind == DuelAction.Kind.PLAY_TO_HEADPHONES and side == Desk.PLAYER_SIDE
 	if is_wearing_headphones:
 		camera.lean(HEADPHONES_LEAN)
 	await desk.play_action(action, side, tape, destroyed_item)
+	if token != _desk_token:
+		return
 	if is_wearing_headphones:
 		camera.lean(Vector3.ZERO)
+	_replay_resumed.emit()
 
 
 func _show_overload() -> void:
@@ -84,11 +93,17 @@ func _show_hurt(is_player: bool) -> void:
 	camera.add_trauma(0.7)
 	vhs_filter.disturb(0.75, 0.8)
 	hurt_flash.color.a = 0.55
-	create_tween().tween_property(hurt_flash, "color:a", 0.0, HURT_FLASH_SECONDS)
+	if _flash:
+		_flash.kill()
+	_flash = create_tween()
+	_flash.tween_property(hurt_flash, "color:a", 0.0, HURT_FLASH_SECONDS)
 
 
 func _wait(seconds: float) -> void:
-	await get_tree().create_timer(seconds).timeout
+	_pause = create_tween()
+	_pause.tween_interval(seconds)
+	_pause.tween_callback(_replay_resumed.emit)
+	await _replay_resumed
 
 
 func set_controls(funded: bool, blocked: bool) -> void:
@@ -117,13 +132,22 @@ func _send_chain_action(action: DuelAction) -> void:
 
 
 func clear_desk() -> void:
-	# Let a tween already using the desk props finish before replacing the rack.
+	_desk_token += 1
 	_messages.clear()
-	_reset_queued = true
-	_chain.game_id = ""
-	turn_clock.show_for_match(false)
-	_messages.append({"type": "deskReset"})
-	_update_chain_desk()
+	_desk_has_input = false
+	if _pause:
+		_pause.kill()
+	if _flash:
+		_flash.kill()
+	hurt_flash.color.a = 0.0
+	vhs_filter.reset_disturbance()
+	camera.reset_motion()
+	desk.cancel_action()
+	entity.reset_reaction()
+	sounds.stop_duel_effects()
+	_set_chain(ChainDuelSource.new())
+	if _replaying:
+		_replay_resumed.emit()
 
 
 func receive_chain_message(message: Dictionary) -> void:
@@ -148,9 +172,6 @@ func _replay_messages() -> void:
 		match message.type:
 			"state":
 				await _replay_state(message)
-			"deskReset":
-				_set_chain(ChainDuelSource.new())
-				_reset_queued = false
 			"match":
 				_apply_match(message)
 			"clock":
@@ -206,6 +227,7 @@ func _update_chain_desk() -> void:
 func _replay_state(message: Dictionary) -> void:
 	if not _is_current_chain_message(message):
 		return
+	var token := _desk_token
 	camera.release_focus()
 	if _chain.is_pvp:
 		entity.show_remote_wait(false)
@@ -214,14 +236,14 @@ func _replay_state(message: Dictionary) -> void:
 		var reveal := _chain.duel.round_number != int(message.view.roundNumber)
 		_chain.restore(message.view, message.knowledge, message.spent)
 		if reveal and _chain.duel.winner == Duel.NO_WINNER:
-			await _begin_round(_chain.duel, _chain.contaminated_count, _chain.round_tapes)
-		if _reset_queued:
+			await _begin_round(token, _chain.duel, _chain.contaminated_count, _chain.round_tapes)
+		if token != _desk_token:
 			return
 		desk.restore_round(_chain.duel, _chain.round_tapes, not reveal or _chain.duel.winner != Duel.NO_WINNER)
 	else:
 		for group: Array in ChainDuelSource.group_events(message.events):
-			await _replay_group(group, message)
-			if _reset_queued:
+			await _replay_group(token, group, message)
+			if token != _desk_token:
 				return
 		_chain.sync(message.view, message.knowledge)
 		desk.show_duel(_chain.duel, false)
@@ -230,10 +252,11 @@ func _replay_state(message: Dictionary) -> void:
 		turn_clock.sync_turn(int(message.view.get("deadline", 0)), int(message.get("chainTime", 0)))
 	if _chain.duel.winner == Duel.NO_WINNER or _verdict_shown:
 		return
+	turn_clock.cutoff_switch.show_for_match(false)
 	var won := _chain.duel.winner == Desk.PLAYER_SIDE
 	if message.spent == null:
 		await _wait(ROUND_END_SECONDS)
-		if _reset_queued:
+		if token != _desk_token:
 			return
 		sounds.play_result(won)
 	_verdict_shown = true
@@ -252,7 +275,7 @@ func _apply_snapshot_labels(message: Dictionary) -> void:
 		desk.show_duel(_chain.duel, false)
 
 
-func _replay_group(group: Array, message: Dictionary) -> void:
+func _replay_group(token: int, group: Array, message: Dictionary) -> void:
 	var key: Dictionary = group[0]
 	var data: Dictionary = key.data
 	var duel := _chain.duel
@@ -261,17 +284,18 @@ func _replay_group(group: Array, message: Dictionary) -> void:
 			_chain.deal(int(data.round), int(data.tapeCount), int(data.contaminatedCount))
 			for event: Dictionary in group.slice(1):
 				_chain.apply_effect(event)
-			await _begin_round(duel, _chain.contaminated_count)
-			desk.show_duel(duel, false)
+			await _begin_round(token, duel, _chain.contaminated_count)
+			if token == _desk_token:
+				desk.show_duel(duel, false)
 			return
 		"ItemUsed", "TapePlayed":
-			await _replay_chain_action(key, group.slice(1), message)
+			await _replay_chain_action(token, key, group.slice(1), message)
 			return
 	for event: Dictionary in group:
 		_chain.apply_effect(event)
 
 
-func _replay_chain_action(event: Dictionary, effects: Array, message: Dictionary) -> void:
+func _replay_chain_action(token: int, event: Dictionary, effects: Array, message: Dictionary) -> void:
 	var duel := _chain.duel
 	var data: Dictionary = event.data
 	var side := _chain.desk_side(int(data.side))
@@ -297,7 +321,10 @@ func _replay_chain_action(event: Dictionary, effects: Array, message: Dictionary
 	_chain.apply_knowledge(message.knowledge, duel.round_number, int(message.view.roundNumber))
 	if side == Desk.ENTITY_SIDE:
 		entity.glitch_remote_action()
-	await _animate_action(action, side, tape, destroyed_item)
+	_animate_action(token, action, side, tape, destroyed_item)
+	await _replay_resumed
+	if token != _desk_token:
+		return
 	desk.show_duel(duel, false)
 	for hurt_side in duel.sides.size():
 		if duel.sides[hurt_side].sanity < sanity_before[hurt_side]:

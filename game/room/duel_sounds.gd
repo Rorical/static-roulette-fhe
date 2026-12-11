@@ -77,6 +77,13 @@ func play_overload_alarm() -> void:
 	_play(OVERLOAD_ALARM, -4.0)
 
 
+func stop_duel_effects() -> void:
+	for player: AudioStreamPlayer in get_children():
+		if player.stream != AMBIENCE:
+			player.stop()
+			player.queue_free()
+
+
 ## Each sound gets its own player so that sounds can overlap. A player frees
 ## itself when its sound ends; the looping ambience never does.
 func _play(stream: AudioStream, volume_db := 0.0, bus := &"Master") -> void:

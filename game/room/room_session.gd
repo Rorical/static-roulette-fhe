@@ -4,6 +4,7 @@ extends Node
 const INDEPENDENT := ["loadLeaderboard", "loadAchievements", "copyInvite"]
 const ENTRY_COMMANDS := ["startPve", "enterQueue", "createPrivate", "joinPrivate"]
 const DESK_PACKETS := ["match", "state", "clock", "spent", "knowledge", "stake", "payout", "roll"]
+const DeskStations := preload("res://room/desk_stations.gd")
 
 # Fixtures replace these before mounting the main scene.
 var dispatch: Callable
@@ -21,7 +22,6 @@ var _terminal_open := false
 var _archive_open := false
 var _manual_open := false
 var _training := false
-var _terminal_key: Button
 
 @onready var _world: SubViewportContainer = $World
 @onready var _instruments: CanvasLayer = $Instruments
@@ -30,6 +30,7 @@ var _terminal_key: Button
 @onready var _terminal := $World/Viewport/RoomTerminal
 @onready var _archive := $Instruments/TapeArchive
 @onready var _manual := $World/Viewport/Desk/FieldManual
+@onready var _stations: DeskStations = $World/Viewport/Desk/Stations
 
 
 func _ready() -> void:
@@ -52,10 +53,11 @@ func _ready() -> void:
 	_terminal.bind_bridge(_request.bind("terminal"))
 	_terminal.inspection_changed.connect(_terminal_changed)
 	_manual.reading_changed.connect(_manual_changed)
-	_add_terminal_key()
 	var contract_address := str(dispatch.call("achievementAddress", [])) if dispatch.is_valid() else ""
-	_archive.bind_room(_world, _request.bind("archive"), contract_address, _lobby.theme)
+	_archive.bind_room(_world, _request.bind("archive"), contract_address)
 	_archive.inspection_changed.connect(_archive_changed)
+	_stations.mount(_instruments, $World/Viewport/Camera, _terminal.inspect.bind(true), _archive.open_collection)
+	_archive.cue_changed.connect(_stations.set_unlock)
 	_lobby.open_lobby(str(dispatch.call("inviteGameId", [])) if dispatch.is_valid() else "")
 	if dispatch.is_valid():
 		_terminal.reload_leaderboard()
@@ -98,6 +100,8 @@ func _request(command: String, arguments: Array, origin: String) -> Variant:
 		_origin = origin
 		if command in ENTRY_COMMANDS or (command == "resume" and origin == "lobby"):
 			_following_desk = true
+		elif command == "connectWallet":
+			_following_desk = origin == "lobby" and arguments == [true]
 		_refresh_controls()
 	# The board needs its request ID and the clipboard needs the original gesture.
 	return dispatch.call(command, arguments)
@@ -156,7 +160,7 @@ func _deliver(message: Dictionary, origin: String) -> void:
 		elif origin == "archive":
 			_archive.apply_packet(message)
 		if origin == "boot" and message.type == "error":
-			_lobby.receive_message(_command_error("recover", message.message))
+			_lobby.receive_message(_command_error("boot", message.message))
 		return
 
 	if message.type in DESK_PACKETS:
@@ -174,8 +178,12 @@ func _deliver(message: Dictionary, origin: String) -> void:
 	if message.type in ["queue", "deskReset"] and not _following_desk:
 		return
 	_lobby.receive_message(message)
-	_terminal.apply_message(message)
-	_archive.apply_packet(message)
+	if message.type != "deskReset":
+		_terminal.apply_message(message)
+	if message.type == "achievementUnlockable":
+		_archive.apply_packet(message, _lobby.desk_token_for(message.mode, message.gameId) != -1)
+	else:
+		_archive.apply_packet(message)
 
 
 func _match_changed(message: Dictionary, _token: int) -> void:
@@ -185,6 +193,7 @@ func _match_changed(message: Dictionary, _token: int) -> void:
 func _clear_desk() -> void:
 	_director.clear_desk()
 	_terminal.apply_message({"type": "deskReset"})
+	_archive.retire_result()
 
 
 func _leave_desk() -> void:
@@ -210,24 +219,6 @@ func _refresh_controls() -> void:
 	_manual.is_enabled = not (_terminal_open or _archive_open or _training)
 
 
-func _add_terminal_key() -> void:
-	const Face := preload("res://ui/board/terminal_face.gd")
-	_terminal_key = Face.button("CRT", Face.AMBER, 44)
-	_terminal_key.theme = _lobby.theme
-	_terminal_key.accessibility_name = "BOARD_WALLET"
-	_terminal_key.custom_minimum_size.x = 72
-	_terminal_key.pressed.connect(_terminal.inspect.bind(true))
-	_instruments.add_child(_terminal_key)
-	_world.resized.connect(_fit_terminal_key)
-	_fit_terminal_key()
-
-
-func _fit_terminal_key() -> void:
-	var units := maxf(1.0, _world.size.x / 390.0) if _world.size.x < _world.size.y else 1.0
-	_terminal_key.scale = Vector2.ONE * units
-	_terminal_key.position = Vector2(16, 14) * units
-
-
 func _terminal_changed(open: bool) -> void:
 	_terminal_open = open
 	_sync_inspection()
@@ -246,9 +237,8 @@ func _archive_changed(open: bool) -> void:
 func _sync_inspection() -> void:
 	_terminal.set_inspection_enabled(not (_manual_open or _archive_open or _training))
 	_archive.visible = not (_terminal_open or _manual_open or _training)
-	var visible := not (_terminal_open or _manual_open or _archive_open or _training)
-	_lobby.visible = visible
-	_terminal_key.visible = visible
+	_lobby.visible = not (_terminal_open or _manual_open or _archive_open or _training)
+	_stations.enabled = _lobby.visible
 	_refresh_controls()
 
 

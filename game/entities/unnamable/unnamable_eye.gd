@@ -47,6 +47,11 @@ func stare(seconds: float) -> void:
 	_resting_lid = 1.0
 
 
+func release_stare() -> void:
+	if _pupil_goal == 0.05:
+		_seconds_to_saccade = 0.0
+
+
 ## Squeezes shut at once, then opens again as from a blink.
 func wince() -> void:
 	_seconds_to_blink = 0.0

@@ -34,6 +34,9 @@ class ScriptedBridge extends RefCounted:
 	func complete(command: String) -> void:
 		push({"type": "idle", "command": command})
 
+	func fail(command: String, key := "ERR_CHAIN") -> void:
+		push({"type": "error", "command": command, "message": key, "needsFunds": false, "requestId": null})
+
 	func occurrence(command: String) -> int:
 		return commands.filter(func(entry: Array) -> bool: return entry[0] == command).size()
 
@@ -148,16 +151,133 @@ func test_pve_stake_replay_result_and_resume_use_the_main_room() -> void:
 	await _frames()
 	check_equal(_lobby._session.payout, "24250000", "the owner reveal updates the exact gross payout")
 	_lobby._return_to_lobby()
+	check(not _archive._cue and _archive._can_claim(4), "Return clears the result cue and preserves the claim")
+	_bridge.push({"type": "achievementUnlockable", "id": 4, "gameId": GAME_ID, "mode": "pve"})
 	_identity("pve", 0, true)
 	_state("pve", 0, 0)
 	await _frames()
 	check_equal(_lobby._session.page, LobbySession.Page.MODES, "return retires background packets for the finished game")
+	check(not _archive._cue, "a late eligibility packet cannot relight a retired result")
 	_lobby._request("resume")
 	_identity("pve", 0, true)
 	_state("pve", 0, 0)
 	_bridge.complete("resume")
 	await _frames()
 	check_equal(_lobby._session.page, LobbySession.Page.RESULT, "resume restores a terminal desk")
+	await _unmount()
+
+
+func test_pve_entry_settlement_error_keeps_sync_on_the_new_desk() -> void:
+	_mount()
+	_wallet()
+	_bridge.complete("resume")
+	await _frames()
+	_lobby._select(LobbySession.Page.ENTITY)
+	_lobby._request("startPve")
+	_bridge.push({"type": "deskReset"})
+	_identity("pve", 0)
+	_state("pve", 1)
+	_bridge.push({"type": "waiting", "command": "startPve", "stage": "entity"})
+	_bridge.fail("startPve")
+	await _frames()
+	check_equal(_lobby._session.page, LobbySession.Page.DUEL, "the confirmed desk survives a progression failure")
+	check_equal(_lobby._session.recovery_error, "ERR_CHAIN", "the entry failure belongs to the new desk")
+	check(_lobby._console.visible and _lobby._console._status.visible, "the switchboard displays the settlement error")
+	var sync: Button
+	for key: Button in _lobby._console._utilities.get_children():
+		if key.text == tr("LOBBY_SYNC"):
+			sync = key
+	check(sync != null and not sync.disabled, "sync is reachable after the command releases its lock")
+	if sync:
+		sync.pressed.emit()
+	check_equal(_bridge.commands.back(), ["resume", ["pve"]], "sync opens the admitted desk by mode")
+	_bridge.complete("resume")
+	await _frames()
+	check_equal(_lobby._session.recovery_error, "ERR_CHAIN", "an idle without a playable state keeps recovery visible")
+	_lobby._sync_desk()
+	_bridge.fail("recover")
+	_bridge.complete("resume")
+	await _frames()
+	check_equal(_lobby._session.recovery_error, "ERR_CHAIN", "a failed sync keeps recovery visible")
+	_lobby._sync_desk()
+	_identity("pve", 0)
+	_state("pve", 0)
+	_bridge.complete("resume")
+	await _animate(4.2)
+	check(_director._desk_has_input and not _lobby._console.visible, "a successful sync restores play")
+	check_equal(_bridge.occurrence("startPve"), 1, "no recovery path resubmits the entry")
+	await _unmount()
+
+
+func test_pve_entry_failure_does_not_cross_wallet_change() -> void:
+	_mount()
+	_wallet()
+	_bridge.complete("resume")
+	await _frames()
+	_lobby._select(LobbySession.Page.ENTITY)
+	_lobby._request("startPve")
+	_bridge.push({"type": "deskReset"})
+	_identity("pve", 0)
+	_state("pve", 1)
+	_wallet(GUEST)
+	_bridge.fail("startPve")
+	await _frames()
+	check_equal(_lobby._session.page, LobbySession.Page.MODES, "the new wallet stays in the lobby")
+	check(_lobby._session.error.is_empty() and _lobby._session.recovery_error.is_empty(),
+		"the new wallet does not inherit the old entry failure")
+	await _unmount()
+
+
+func test_disconnected_resume_follows_the_first_connected_snapshot() -> void:
+	_mount()
+	_wallet()
+	_bridge.complete("resume")
+	await _frames()
+	_wallet(null)
+	await _frames()
+	_terminal._request_wallet("connectWallet", [])
+	_wallet()
+	_identity("pve", 0)
+	_state("pve", 0)
+	_bridge.complete("connectWallet")
+	await _frames()
+	check_equal(_lobby._session.page, LobbySession.Page.MODES, "ordinary CRT connect keeps the lobby")
+	_wallet(null)
+	await _frames()
+	_lobby._resume_desk()
+	check_equal(_bridge.commands.back(), ["connectWallet", [true]], "Resume Desk preserves reconnect intent")
+	_wallet()
+	_identity("pve", 0)
+	_state("pve", 0)
+	_bridge.complete("connectWallet")
+	await _frames()
+	check_equal(_lobby._session.page, LobbySession.Page.DUEL, "the first reconnect snapshot opens the saved desk")
+	await _unmount()
+
+
+func test_wallet_change_retires_damage_replay() -> void:
+	_mount()
+	_wallet()
+	_bridge.complete("resume")
+	await _frames()
+	_lobby._request("resume")
+	_identity("pve", 0)
+	_state("pve", 0)
+	_bridge.complete("resume")
+	await _animate(4.2)
+	_state("pve", 1, 2, false, [
+		{"name": "TapePlayed", "data": {"side": 0, "toSpeaker": false, "contaminated": true}},
+		{"name": "SanityChanged", "data": {"side": 0, "sanity": 4}},
+		{"name": "Overloaded", "data": {"side": 0}},
+	])
+	await _animate(0.6)
+	check(_director._replaying, "the old desk is still animating the tape")
+	_wallet(GUEST)
+	await _frames()
+	check(not _director._replaying and _director._chain.game_id.is_empty(), "wallet reset cancels in-flight replay")
+	await _animate(1.0)
+	check(is_zero_approx(_director.hurt_flash.color.a) and not _director.beacon.is_active,
+		"old damage and overload cannot reach the new desk")
 	await _unmount()
 
 
@@ -286,4 +406,28 @@ func test_archive_drains_old_load_and_claim_before_refreshing_new_wallet() -> vo
 	_bridge.push({"type": "achievements", "items": []})
 	await _frames()
 	check(_archive._has_snapshot, "archive accepts the current wallet's snapshot")
+	await _unmount()
+
+
+func test_recovered_claim_refreshes_only_the_owning_wallet() -> void:
+	_mount()
+	_wallet()
+	_bridge.push({"type": "achievements", "items": []})
+	_bridge.push({"type": "achievements", "items": []})
+	_bridge.complete("resume")
+	await _frames()
+	var reads := _bridge.occurrence("loadAchievements")
+	_bridge.push({"type": "achievementClaimRecovered", "address": GUEST})
+	await _frames()
+	check_equal(_bridge.occurrence("loadAchievements"), reads, "another wallet's recovery cannot reload this archive")
+	_archive.reload_collection()
+	_bridge.push({"type": "achievementClaimRecovered", "address": OWNER})
+	await _frames()
+	check_equal(_bridge.occurrence("loadAchievements"), reads + 1, "recovery queues behind the active archive read")
+	_bridge.push({"type": "achievements", "items": []})
+	await _frames()
+	check_equal(_bridge.occurrence("loadAchievements"), reads + 2, "the queued read refreshes the recovered claim")
+	_bridge.push({"type": "achievements", "items": [{"id": 4, "key": "static_storm", "owned": true, "tokenId": "57"}]})
+	await _frames()
+	check_equal(_archive._items.get(4, {}).get("tokenId"), "57", "the archive shows the recovered token")
 	await _unmount()
