@@ -3,7 +3,7 @@ import { InterfaceError, pause, withDeadline } from "./deadline";
 
 export type BurnerIntent = "useItem" | "play" | "resolve" | "advanceEntity" | "claimTimeout";
 export type OwnerIntent = "fund" | "faucet" | "setOperator" | "startGame" |
-  "enterQueue" | "cancelQueue" | "createPrivate" | "joinPrivate";
+  "enterQueue" | "cancelQueue" | "createPrivate" | "joinPrivate" | "claimAchievement";
 
 export interface WalletPayment {
   to: string;

@@ -2,6 +2,7 @@ import {
   Contract, FetchRequest, JsonRpcProvider, Wallet, parseEther, toQuantity,
   type TransactionReceipt,
 } from "ethers";
+import { Achievements, achievementsAbi, type AchievementGame } from "./achievements";
 import { BurnerTransactions } from "./burner-transactions";
 import {
   SEPOLIA_ID, Status, arenaAbi, chipAbi, leaderboardAbi, pveAbi, toView, type GameView, type Mode,
@@ -13,6 +14,7 @@ import { MainWallet } from "./main-wallet";
 import { OwnerAmounts } from "./owner-amounts";
 import { TransactionJournal, type OwnerIntent, type PendingTransaction } from "./transaction-journal";
 
+const CLAIM_GAS = 500_000n;
 const FUND_AMOUNT = parseEther("0.01");
 const MINIMUM_BALANCE = parseEther("0.0001");
 const OPERATOR_SECONDS = 30 * 24 * 60 * 60;
@@ -23,6 +25,7 @@ export interface Addresses {
   arena: string;
   chip: string;
   leaderboard: string;
+  achievements: string;
 }
 
 interface Player {
@@ -41,6 +44,7 @@ interface Player {
   fundingSeed?: string;
   expiryTimer?: ReturnType<typeof setTimeout>;
   balanceRetry?: ReturnType<typeof setTimeout>;
+  achievementChecks: Set<string>;
   operator: { pve: boolean; arena: boolean };
 }
 
@@ -48,6 +52,7 @@ export class ChainSession {
   private readonly provider: JsonRpcProvider;
   private readonly chip: Contract;
   private readonly leaderboard: Contract;
+  private readonly achievements: Achievements;
   private configured = false;
   private player?: Player;
   private generation = 0;
@@ -62,6 +67,9 @@ export class ChainSession {
     this.provider = new JsonRpcProvider(request, SEPOLIA_ID, { staticNetwork: true, cacheTimeout: -1 });
     this.chip = new Contract(addresses.chip, chipAbi, this.provider);
     this.leaderboard = new Contract(addresses.leaderboard, leaderboardAbi, this.provider);
+    this.achievements = new Achievements(new Contract(addresses.achievements, achievementsAbi, this.provider), {
+      pve: addresses.pve, pvp: addresses.arena,
+    });
   }
 
   get walletGeneration(): number { return this.generation; }
@@ -100,6 +108,7 @@ export class ChainSession {
     }
     const codes = await Promise.all(Object.values(this.addresses).map((address) => this.provider.getCode(address)));
     if (codes.includes("0x")) throw new InterfaceError("ERR_NO_CONTRACT");
+    await this.achievements.verifySources(this.addresses.leaderboard);
     this.configured = true;
   }
 
@@ -109,7 +118,9 @@ export class ChainSession {
     this.invalidateWallet();
     if (!account) return;
     const { address, injected } = account;
-    const key = ["static-roulette", SEPOLIA_ID, ...Object.values(this.addresses), address].join(":");
+    // Keep the existing journal namespace when an additional contract is configured.
+    const { pve, arena, chip, leaderboard } = this.addresses;
+    const key = ["static-roulette", SEPOLIA_ID, pve, arena, chip, leaderboard, address].join(":");
     const burnerKey = ["static-roulette", SEPOLIA_ID, "burner", address].join(":");
     const legacyOwner = localStorage.getItem(LEGACY_BURNER + ":owner");
     const legacyKey = !legacyOwner || legacyOwner === address ? localStorage.getItem(LEGACY_BURNER) : null;
@@ -136,7 +147,7 @@ export class ChainSession {
     this.player = {
       key, burner, journal, legacy, wallet, transactions, amounts,
       games: { pve: game("pve", this.addresses.pve, pveAbi), pvp: game("pvp", this.addresses.arena, arenaAbi) },
-      operator: { pve: false, arena: false }, needsTopUp: false,
+      operator: { pve: false, arena: false }, needsTopUp: false, achievementChecks: new Set(),
     };
   }
 
@@ -154,9 +165,11 @@ export class ChainSession {
     if (this.player !== player) return true;
     await this.recoverGame(player, pending, receipt);
     await this.readSession(player);
+    if (this.player !== player) return true;
     if (receipt?.status !== 1 && !this.superseded(player, pending)) {
       throw new InterfaceError("ERR_TX_FAILED");
     }
+    if (pending.intent === "claimAchievement") await this.loadAchievements();
     if (this.selected(player)?.view?.status !== Status.Finished) this.updateBalance(player);
     return true;
   }
@@ -531,6 +544,7 @@ export class ChainSession {
     const id = game.id;
     const finished = view.status === Status.Finished;
     if (finished && !explicit) {
+      void this.checkAchievements(player, { mode: game.mode, gameId: id.toString() });
       this.updateBalance(player, true);
       const won = view.owner[view.winner] === player.wallet.address;
       this.emit({ type: "payout", gameId: id.toString(), mode: game.mode, won, amount: null });
@@ -547,6 +561,43 @@ export class ChainSession {
       }
       throw error;
     }
+  }
+
+  private async checkAchievements(player: Player, game: AchievementGame): Promise<void> {
+    const key = `${game.mode}:${game.gameId}`;
+    if (player.achievementChecks.has(key)) return;
+    player.achievementChecks.add(key);
+    try {
+      const ids = await this.achievements.unlockable(player.wallet.address, game);
+      if (this.player !== player) return;
+      for (const id of ids) this.emit({ type: "achievementUnlockable", id, ...game });
+    } catch {
+      // Eligibility notifications must not delay the result. Reloading the collection rechecks it.
+      player.achievementChecks.delete(key);
+    }
+  }
+
+  async loadAchievements(): Promise<void> {
+    const player = this.player;
+    const generation = this.generation;
+    await this.configure();
+    const games = player ? await Promise.all(Object.values(player.games).map(async (game) => ({
+      mode: game.mode, gameId: (await game.currentId()).toString(),
+    }))) : [];
+    const items = await this.achievements.items(player?.wallet.address, games.filter(({ gameId }) => gameId !== "0"));
+    if (this.generation !== generation) throw new InterfaceError("ERR_WALLET_CHANGED");
+    this.emit({ type: "achievements", items });
+  }
+
+  async claimAchievement(id: number, gameId?: string, mode?: Mode): Promise<void> {
+    const player = this.owner();
+    const data = await this.achievements.claimData(player.wallet.address, id, gameId, mode);
+    if (this.player !== player) throw new InterfaceError("ERR_WALLET_CHANGED");
+    await player.wallet.send("claimAchievement", {
+      to: this.addresses.achievements, data, gas: toQuantity(CLAIM_GAS),
+    });
+    if (this.player !== player) throw new InterfaceError("ERR_WALLET_CHANGED");
+    await this.loadAchievements();
   }
 
   async loadLeaderboard(offset: number, limit: number, mode: Mode = "pvp", requestId = 0): Promise<void> {

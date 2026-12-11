@@ -51,10 +51,12 @@ export function createBridge() {
       const {
         VITE_SEPOLIA_RPC_URL: rpc, VITE_STATIC_ROULETTE_ADDRESS: pve, VITE_STATIC_ROULETTE_ARENA_ADDRESS: arena,
         VITE_STATIC_CHIPS_ADDRESS: chip, VITE_STATIC_LEADERBOARD_ADDRESS: leaderboard,
+        VITE_STATIC_ACHIEVEMENTS_ADDRESS: achievements,
       } = import.meta.env;
-      if (!rpc || !pve || !arena || !chip || !leaderboard) throw new InterfaceError("ERR_CONFIG");
+      if (!rpc || !pve || !arena || !chip || !leaderboard || !achievements) throw new InterfaceError("ERR_CONFIG");
       session = new ChainSession(rpc, {
         pve: getAddress(pve), arena: getAddress(arena), chip: getAddress(chip), leaderboard: getAddress(leaderboard),
+        achievements: getAddress(achievements),
       }, emit);
     }
     return session;
@@ -144,10 +146,10 @@ export function createBridge() {
     // Keep completions already queued for the UI while dropping the previous owner's data.
     const completions = messages.flatMap((packet) => {
       const message = JSON.parse(packet);
-      if (message.type === "leaderboard") {
+      if (message.type === "leaderboard" || message.type === "achievements") {
         return [JSON.stringify({
-          type: "error", command: "loadLeaderboard", message: "ERR_WALLET_CHANGED",
-          needsFunds: false, requestId: message.requestId,
+          type: "error", command: message.type === "leaderboard" ? "loadLeaderboard" : "loadAchievements",
+          message: "ERR_WALLET_CHANGED", needsFunds: false, requestId: message.requestId ?? null,
         })];
       }
       return ["error", "idle", "invite", "inviteCopied"].includes(message.type) ? [packet] : [];
@@ -192,6 +194,14 @@ export function createBridge() {
     createPrivate: (tier: number) => run("createPrivate", (chain) => chain.arenaEntry("createPrivate", Number(decimal(tier, 3n)))),
     joinPrivate: (id: string) => run("joinPrivate", (chain) => chain.arenaEntry("joinPrivate", decimal(id, MAX_GAME_ID, 1n))),
     claimTimeout: (id: string) => run("claimTimeout", (chain) => chain.claimTimeout(gameReference(id))),
+    loadAchievements: () => {
+      void (async () => getSession().loadAchievements())().catch((error: unknown) => report("loadAchievements", error));
+    },
+    claimAchievement: (id: number, gameId?: string, mode?: Mode) => run("claimAchievement", (chain) => {
+      if (mode !== undefined && mode !== "pve" && mode !== "pvp") throw new InterfaceError("ERR_INPUT");
+      const reference = gameId === undefined ? undefined : gameReference(gameId).toString();
+      return chain.claimAchievement(Number(decimal(id, 255n, 1n)), reference, mode);
+    }),
     loadLeaderboard: (offset: number, limit: number, mode: Mode = "pvp") => {
       const requestId = ++nextLeaderboardRequest;
       void (async () => {
