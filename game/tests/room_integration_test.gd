@@ -197,6 +197,33 @@ func test_invite_precedence_ranked_tier_and_seat_handoff() -> void:
 	await _unmount()
 
 
+func test_private_host_copy_and_hang_up() -> void:
+	_mount()
+	_wallet()
+	_bridge.complete("resume")
+	await _frames()
+	_lobby._select(LobbySession.Page.PRIVATE)
+	_lobby._choose_tier(3)
+	_lobby._request("createPrivate")
+	check_equal(_bridge.commands.back(), ["createPrivate", [3]], "private host sends the selected tier")
+	var queue := {"type": "queue", "gameId": GAME_ID, "status": "waiting", "tier": 3, "private": true}
+	_bridge.push(queue)
+	await _frames()
+	_lobby._copy_invite()
+	check_equal(_bridge.commands.back(), ["copyInvite", [GAME_ID]], "copy is synchronous even during the write")
+	_bridge.push({"type": "inviteCopied", "gameId": GAME_ID, "url": "https://example.invalid/?game=" + GAME_ID})
+	_bridge.complete("createPrivate")
+	await _frames()
+	check_equal(_lobby._session.error, "LOBBY_COPIED", "clipboard confirmation stays scoped to the line")
+	_lobby._request("cancelQueue", [GAME_ID])
+	queue.status = "cancelled"
+	_bridge.push(queue)
+	_bridge.complete("cancelQueue")
+	await _frames()
+	check_equal(_lobby._session.page, LobbySession.Page.PRIVATE, "hang up returns to private selection")
+	await _unmount()
+
+
 func test_wallet_lock_survives_owner_change_and_leaderboard_reads() -> void:
 	_mount()
 	_wallet()
