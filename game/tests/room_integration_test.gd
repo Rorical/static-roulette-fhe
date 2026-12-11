@@ -97,11 +97,11 @@ func _identity(mode: String, seat: int, terminal := false) -> void:
 	})
 
 
-func _state(mode: String, active_side: int, winner := 2, snapshot := true, events := []) -> void:
+func _state(mode: String, active_side: int, winner := 2, snapshot := true, events := [], overloaded := false) -> void:
 	var deadline := BLOCK_TIME + 180 if mode == "pvp" and winner == 2 else 0
 	var view := {
 		"status": 1 if winner == 2 else 2, "winner": winner, "activeSide": active_side,
-		"roundNumber": 1, "deadline": deadline, "overloaded": false, "amplified": false,
+		"roundNumber": 1, "deadline": deadline, "overloaded": overloaded, "amplified": false,
 		"sanity": [5, 1], "jammed": [false, false], "items": [[], []],
 		"tapeCount": 3, "contaminatedCount": 1, "head": 0, "knownMask": [0, 0], "pending": 0,
 	}
@@ -114,6 +114,49 @@ func _state(mode: String, active_side: int, winner := 2, snapshot := true, event
 		"type": "state", "mode": mode, "gameId": GAME_ID, "chainTime": BLOCK_TIME,
 		"view": view, "events": events, "knowledge": [], "spent": [] if snapshot else null,
 	})
+
+
+func test_overloaded_desk_play_targets_accept_the_first_click() -> void:
+	for mode: String in ["pve", "pvp"]:
+		for to_speaker: bool in [false, true]:
+			_mount()
+			var seat := 1 if mode == "pvp" else 0
+			_wallet(GUEST if seat == 1 else OWNER)
+			_bridge.complete("resume")
+			await _frames()
+			_lobby._request("resume")
+			_identity(mode, seat)
+			_state(mode, seat, 2, true, [], true)
+			_bridge.complete("resume")
+			await _animate(4.2)
+			check(_director._desk_has_input, "%s overloaded desk accepts input" % mode)
+
+			# The first click is picked before the seat camera follows the new pointer.
+			var camera: SeatCamera = _director.camera
+			camera.set_process(false)
+			var resting := camera._landscape_rest
+			resting.basis = Basis(Vector3.UP, 0.008) * resting.basis * Basis(Vector3.RIGHT, -0.02)
+			camera.global_transform = resting
+			var position := Vector2(310, 374) if to_speaker else Vector2(1020, 441)
+			position *= camera.get_viewport().get_visible_rect().size / Vector2(1280, 720)
+			var origin := camera.project_ray_origin(position)
+			var ray := PhysicsRayQueryParameters3D.create(origin, origin + camera.project_ray_normal(position) * 10.0)
+			ray.collide_with_areas = true
+			ray.collide_with_bodies = false
+			var hit := camera.get_world_3d().direct_space_state.intersect_ray(ray)
+			var prop := hit.get("collider") as ClickableProp
+			var prop_name := "Speaker" if to_speaker else "PlayerHeadphones"
+			check_equal(prop, _director.desk.get_node(prop_name), "%s ray reaches %s" % [mode, prop_name])
+			if prop:
+				var previous := _bridge.occurrence("play")
+				var click := InputEventMouseButton.new()
+				click.button_index = MOUSE_BUTTON_LEFT
+				click.pressed = true
+				prop.input_event.emit(camera, click, hit.position, hit.normal, hit.shape)
+				check_equal(_bridge.commands.back(), ["play", [to_speaker]],
+					"%s %s dispatches the selected output" % [mode, prop_name])
+				check_equal(_bridge.occurrence("play"), previous + 1, "the click dispatches once")
+			await _unmount()
 
 
 func test_pve_stake_replay_result_and_resume_use_the_main_room() -> void:

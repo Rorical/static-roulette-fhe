@@ -4,7 +4,7 @@
 [ext_resource type="PackedScene" path="res://models/headphones.glb" id="2_model"]
 
 [sub_resource type="BoxShape3D" id="shape"]
-size = Vector3(0.24, 0.2, 0.14)
+size = Vector3(0.32, 0.2, 0.14)
 
 [node name="HeadphonesProp" type="Area3D"]
 script = ExtResource("1_script")
