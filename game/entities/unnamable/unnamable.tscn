@@ -1,7 +1,8 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://entities/unnamable/unnamable.gd" id="1_script"]
 [ext_resource type="Shader" path="res://entities/unnamable/tentacle.gdshader" id="2_shader"]
+[ext_resource type="Shader" path="res://entities/unnamable/remote_signal.gdshader" id="3_signal"]
 
 [sub_resource type="SphereMesh" id="core_mesh"]
 radius = 0.72
@@ -13,6 +14,13 @@ roughness = 0.4
 
 [sub_resource type="ShaderMaterial" id="tentacle_material"]
 shader = ExtResource("2_shader")
+
+[sub_resource type="ShaderMaterial" id="signal_material"]
+resource_local_to_scene = true
+shader = ExtResource("3_signal")
+
+[sub_resource type="QuadMesh" id="signal_mesh"]
+size = Vector2(4.4, 3.35)
 
 [node name="Unnamable" type="Node3D"]
 script = ExtResource("1_script")
@@ -26,3 +34,10 @@ extra_cull_margin = 1.0
 material_override = SubResource("tentacle_material")
 
 [node name="Eyes" type="Node3D" parent="."]
+
+[node name="RemoteSignal" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.15, 0.55)
+visible = false
+cast_shadow = 0
+material_override = SubResource("signal_material")
+mesh = SubResource("signal_mesh")

@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="PackedScene" path="res://entities/unnamable/unnamable.tscn" id="1_entity"]
 [ext_resource type="Shader" path="res://rendering/vhs.gdshader" id="3_vhs"]
@@ -10,6 +10,7 @@
 [ext_resource type="Script" path="res://room/seat_camera.gd" id="9_camera"]
 [ext_resource type="Script" path="res://room/warning_beacon.gd" id="10_beacon"]
 [ext_resource type="Script" path="res://rendering/vhs_filter.gd" id="11_vhs_filter"]
+[ext_resource type="Script" path="res://room/turn_clock.gd" id="12_turn_clock"]
 
 [sub_resource type="Environment" id="environment"]
 background_mode = 1
@@ -125,6 +126,12 @@ omni_range = 1.4
 
 [node name="Instruments" type="CanvasLayer" parent="."]
 
+[node name="TurnClock" type="PanelContainer" parent="Instruments" node_paths=PackedStringArray("camera", "wall_clock")]
+visible = false
+script = ExtResource("12_turn_clock")
+camera = NodePath("../../World/Viewport/Camera")
+wall_clock = NodePath("../../World/Viewport/Room/Clock")
+
 [node name="HoverTag" type="Label" parent="Instruments" node_paths=PackedStringArray("desk", "camera")]
 visible = false
 mouse_filter = 2
@@ -184,7 +191,7 @@ script = ExtResource("11_vhs_filter")
 [node name="DuelSounds" type="Node" parent="."]
 script = ExtResource("7_sounds")
 
-[node name="DuelDirector" type="Node" parent="." node_paths=PackedStringArray("desk", "sounds", "camera", "entity", "beacon", "vhs_filter", "result_panel", "result_label", "rematch_button", "hurt_flash")]
+[node name="DuelDirector" type="Node" parent="." node_paths=PackedStringArray("desk", "sounds", "camera", "entity", "beacon", "vhs_filter", "result_panel", "result_label", "rematch_button", "hurt_flash", "turn_clock")]
 script = ExtResource("5_director")
 desk = NodePath("../World/Viewport/Desk")
 sounds = NodePath("../DuelSounds")
@@ -196,3 +203,4 @@ result_panel = NodePath("../Instruments/ResultPanel")
 result_label = NodePath("../Instruments/ResultPanel/Layout/ResultLabel")
 rematch_button = NodePath("../Instruments/ResultPanel/Layout/RematchButton")
 hurt_flash = NodePath("../Instruments/HurtFlash")
+turn_clock = NodePath("../Instruments/TurnClock")

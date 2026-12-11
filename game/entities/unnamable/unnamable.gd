@@ -32,9 +32,12 @@ const EYE_SINK := 0.45
 var eyes: Array[UnnamableEye] = []
 
 var _resting_scale: Vector3
+var _signal_tween: Tween
 
 @onready var _tentacles: MeshInstance3D = $Tentacles
 @onready var _eye_parent: Node3D = $Eyes
+@onready var _remote: MeshInstance3D = $RemoteSignal
+@onready var _signal_material: ShaderMaterial = _remote.material_override
 
 
 func _ready() -> void:
@@ -56,10 +59,27 @@ func _ready() -> void:
 	_tentacles.mesh = builder.build()
 
 
+## The far seat can carry a remote human transmission on the same rig.
+func show_remote(is_remote: bool) -> void:
+	_remote.visible = is_remote
+	$Core.visible = not is_remote
+	_tentacles.visible = not is_remote
+	_eye_parent.visible = not is_remote
+	for eye in eyes:
+		eye.set_process(not is_remote)
+
+
+func show_remote_wait(is_waiting: bool) -> void:
+	_signal_material.set_shader_parameter(&"awaiting_move", is_waiting)
+
+
 ## Recoils from a hit: the mass clenches and every eye shuts.
 func flinch() -> void:
-	for eye in eyes:
-		eye.wince()
+	if _remote.visible:
+		_disturb_signal(0.6)
+	else:
+		for eye in eyes:
+			eye.wince()
 	var tween := create_tween()
 	tween.tween_property(self, "scale", _resting_scale * 0.86, 0.08)
 	tween.tween_property(self, "scale", _resting_scale * 1.04, 0.18)
@@ -68,8 +88,22 @@ func flinch() -> void:
 
 ## Fixes every eye on its target, for when it turns something on the player.
 func stare(seconds: float) -> void:
+	if _remote.visible:
+		_disturb_signal(seconds)
+		return
 	for eye in eyes:
 		eye.stare(seconds)
+
+
+func _disturb_signal(seconds: float) -> void:
+	if _signal_tween:
+		_signal_tween.kill()
+	_signal_material.set_shader_parameter(&"interference", 1.0)
+	_signal_tween = create_tween()
+	_signal_tween.tween_method(
+		func(level: float) -> void: _signal_material.set_shader_parameter(&"interference", level),
+		1.0, 0.0, seconds
+	)
 
 
 ## A closed loop wound around the core. Each loop wanders in and out of its

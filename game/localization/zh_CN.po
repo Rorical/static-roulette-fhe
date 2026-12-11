@@ -104,3 +104,13 @@ msgstr "监听耳机"
 
 msgid "ERR_BROWSER"
 msgstr "请在安全浏览器页面中打开游戏。"
+
+# pvp
+msgid "PVP_LINE"
+msgstr "对战连线"
+
+msgid "PVP_CLAIM_TIMEOUT"
+msgstr "申请判胜"
+
+msgid "PVP_CLOCK_HOLD"
+msgstr "计时暂停"

@@ -104,3 +104,13 @@ msgstr "Monitoring headphones"
 
 msgid "ERR_BROWSER"
 msgstr "Open the game in a secure browser tab."
+
+# pvp
+msgid "PVP_LINE"
+msgstr "LIVE LINE"
+
+msgid "PVP_CLAIM_TIMEOUT"
+msgstr "CLAIM WIN"
+
+msgid "PVP_CLOCK_HOLD"
+msgstr "CLOCK HOLD"
