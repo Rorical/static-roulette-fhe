@@ -161,11 +161,11 @@ or KMS outage can leave Arena slots and deposits locked because the timeout path
 
 | Contract              | Sepolia address                                                                                                                 |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Static Chips (CHIP)   | [`0x598AB99A7f27C90d1A775990aeA9bdB731dd3301`](https://sepolia.etherscan.io/address/0x598AB99A7f27C90d1A775990aeA9bdB731dd3301) |
-| Static Leaderboard    | [`0xB6661125DA20632598D4d8B50C1800E307d111dB`](https://sepolia.etherscan.io/address/0xB6661125DA20632598D4d8B50C1800E307d111dB) |
-| Static Roulette (PvE) | [`0xB021e0E068975E12A0527DE066a9336D81066176`](https://sepolia.etherscan.io/address/0xB021e0E068975E12A0527DE066a9336D81066176) |
-| Static Roulette Arena | [`0x73E7ecfFDb5Da9a0d80E539067aba65b3cB8A8a6`](https://sepolia.etherscan.io/address/0x73E7ecfFDb5Da9a0d80E539067aba65b3cB8A8a6) |
-| Static Achievements   | [`0x01326A2BC96D9d29B20E95dAba1e0dB4bC8eBE18`](https://sepolia.etherscan.io/address/0x01326A2BC96D9d29B20E95dAba1e0dB4bC8eBE18) |
+| Static Chips (CHIP)   | [`0x481F378089c556cAAd6695A479efa35934B57722`](https://sepolia.etherscan.io/address/0x481F378089c556cAAd6695A479efa35934B57722) |
+| Static Leaderboard    | [`0x513045707FB9ffaB030003Aa7e96509e2B0f1776`](https://sepolia.etherscan.io/address/0x513045707FB9ffaB030003Aa7e96509e2B0f1776) |
+| Static Roulette (PvE) | [`0x08e1F86dCFafBFA3A195146D322614544ADbd0C9`](https://sepolia.etherscan.io/address/0x08e1F86dCFafBFA3A195146D322614544ADbd0C9) |
+| Static Roulette Arena | [`0x5411aB1b0ff812e7e0EC8f28E86D777Ba73503Fd`](https://sepolia.etherscan.io/address/0x5411aB1b0ff812e7e0EC8f28E86D777Ba73503Fd) |
+| Static Achievements   | [`0x691b956113A52F1F8a5cc1f04695112645a0A271`](https://sepolia.etherscan.io/address/0x691b956113A52F1F8a5cc1f04695112645a0A271) |
 
 ## Tests and contract deployment
 
