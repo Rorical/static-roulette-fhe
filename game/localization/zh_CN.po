@@ -160,6 +160,9 @@ msgstr "连接钱包"
 msgid "BOARD_REVEAL"
 msgstr "显示余额"
 
+msgid "BOARD_BALANCE_REVEALED"
+msgstr "余额已显示"
+
 msgid "BOARD_FAUCET"
 msgstr "领取 1,000 CHIP"
 

@@ -160,6 +160,9 @@ msgstr "Connect wallet"
 msgid "BOARD_REVEAL"
 msgstr "Reveal balance"
 
+msgid "BOARD_BALANCE_REVEALED"
+msgstr "Balance revealed"
+
 msgid "BOARD_FAUCET"
 msgstr "Claim 1,000 CHIP"
 

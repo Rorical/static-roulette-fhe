@@ -141,6 +141,7 @@ func _refresh() -> void:
 	_amount.add_theme_font_size_override("font_size", 20 if amount.length() > 17 else 24)
 	_connect.visible = not _connected
 	_reveal.visible = _connected
+	_reveal.text = "BOARD_BALANCE_REVEALED" if _balance != null else "BOARD_REVEAL"
 	_approve_pve.text = "BOARD_APPROVED_PVE" if _pve_approved else "BOARD_APPROVE_PVE"
 	_approve_arena.text = "BOARD_APPROVED_ARENA" if _arena_approved else "BOARD_APPROVE_ARENA"
 	_fund.text = "BOARD_FUNDED" if _funded else "BOARD_FUND"

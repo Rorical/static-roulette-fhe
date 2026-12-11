@@ -164,11 +164,12 @@ func _fit_camera() -> void:
 	var aspect := _world_view.size.x / maxf(_world_view.size.y, 1.0)
 	var wide := smoothstep(0.75, 1.7, aspect)
 	var distance := lerpf(1.07, 3.5, wide)
-	var half_height := maxf(lerpf(0.93, 0.875, wide), 0.745 / maxf(aspect, 0.01))
+	# Leave room for the housing around the glass at both aspect extremes.
+	var half_height := maxf(lerpf(0.93, 0.99, wide), 0.77 / maxf(aspect, 0.01))
 	_camera.fov = rad_to_deg(2.0 * atan(half_height / distance))
 	# Keep the phone centered on the terminal and put the entity beside it on wide screens.
 	var shift := 0.16 * half_height * aspect * wide
-	_camera.position = Vector3(shift, -0.02 * wide, GLASS_DEPTH + distance)
+	_camera.position = Vector3(shift, -0.045 * wide, GLASS_DEPTH + distance)
 
 
 func _route_input(event: InputEvent) -> void:
