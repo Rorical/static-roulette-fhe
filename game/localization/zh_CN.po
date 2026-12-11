@@ -123,3 +123,139 @@ msgstr "钱包已切换，请确认对局后重试。"
 
 msgid "ERR_WALLET_PENDING"
 msgstr "请先在钱包中确认或取消待处理请求。"
+
+# tutorial
+msgid "TUT_SPEAKER"
+msgstr "这里是控制室。按扩音器，把磁带放给实体听。播完就换它。"
+
+msgid "TUT_HEADPHONES"
+msgstr "轮到你。戴上耳机，这盘放给你自己听。"
+
+msgid "TUT_KEEP_TURN"
+msgstr "白噪声。不掉理智，还是你的回合。按扩音器。"
+
+msgid "TUT_COUNTS"
+msgstr "新一轮。白噪声 %d 盘，污染 %d 盘。顺序封存。按待播盘装带。"
+
+msgid "TUT_METER"
+msgstr "它只能读自己的屏幕，你的读数归你。按你的理智表。挨一击掉一格，归零就出局。"
+
+msgid "TUT_SPENT"
+msgstr "用过的磁带会露出标签。按后面的已用盘。数一数，就知道还剩哪些。"
+
+msgid "TUT_OVERLOAD_MARK"
+msgstr "红区从两格开始。任一指针进红区，房间就会过载。按你的理智表。"
+
+msgid "TUT_EARPLUGS"
+msgstr "戴上耳塞。房间还没过载，能补回一格理智。"
+
+msgid "TUT_SCOPE"
+msgstr "用示波器。它会读出当前磁带类型，只有你能看到。"
+
+msgid "TUT_LOG"
+msgstr "当前磁带受污染。翻监听日志，辨认队列里后面的两盘。"
+
+msgid "TUT_DEGAUSS"
+msgstr "后面两盘都是白噪声。用消磁器弹出当前磁带，再领一件道具。"
+
+msgid "TUT_OVERWRITE"
+msgstr "用覆写磁头。当前磁带会变成污染带，双方都能看见结果。"
+
+msgid "TUT_JAMMER"
+msgstr "用干扰器。实体的道具会失灵，直到它交出回合。"
+
+msgid "TUT_JAMMED_PLAY"
+msgstr "它的道具已被锁住。用扩音器播放覆写过的磁带。"
+
+msgid "TUT_GRAPPLE"
+msgstr "扔出抓钩，随机扯掉它的一件道具。抓钩不会被钩走。"
+
+msgid "TUT_AMP"
+msgstr "拧增益旋钮。扩音器播放原生污染带可打掉两格。实体若还活着，反噬会扣你一格。"
+
+msgid "TUT_AMP_PLAY"
+msgstr "增益灯亮了。按扩音器。"
+
+msgid "TUT_OVERLOAD"
+msgstr "警灯亮了。过载会持续，耳塞已失效。按警灯。"
+
+msgid "TUT_SAFE_PLAY"
+msgstr "只剩一盘白噪声。用耳机，留住回合。"
+
+msgid "TUT_OVERLOAD_COUNTS"
+msgstr "过载补带。白噪声 %d 盘，污染 %d 盘。每轮至少一半是污染带。按待播盘。"
+
+msgid "TUT_FINISH"
+msgstr "它再挨一击就完了。按扩音器。"
+
+msgid "TUT_DONE"
+msgstr "演练通过。现场手册留在桌上。"
+
+msgid "TUT_SKIP"
+msgstr "暂离演练"
+
+msgid "TUT_RETURN"
+msgstr "返回大厅"
+
+msgid "TUT_MANUAL_TITLE"
+msgstr "现场手册"
+
+msgid "TUT_MANUAL_STAMP"
+msgstr "手册"
+
+msgid "TUT_MANUAL_PREV"
+msgstr "上一页"
+
+msgid "TUT_MANUAL_CLOSE"
+msgstr "合上"
+
+msgid "TUT_MANUAL_NEXT"
+msgstr "下一页"
+
+msgid "TUT_MANUAL_TAPES"
+msgstr "磁带机与托盘"
+
+msgid "TUT_MANUAL_METERS"
+msgstr "理智表"
+
+msgid "TUT_MANUAL_OVERLOAD"
+msgstr "过载"
+
+msgid "TUT_MANUAL_SEALED"
+msgstr "封存与保密"
+
+msgid "TUT_REF_TAPES"
+msgstr "每轮装带时，双方都能看到两种磁带的数量，顺序封存。用过的磁带会露出标签。\n\n扩音器放给对手听，播完交出回合。耳机放给自己听，听到白噪声还能继续。"
+
+msgid "TUT_REF_METERS"
+msgstr "开局五格。听到污染带通常掉一格，归零就出局。表上的小灯指示当前回合。双方都能看见两只表。"
+
+msgid "TUT_REF_OVERLOAD"
+msgstr "任一理智表掉到两格以内，警灯就会亮。过载会持续到结束，耳塞失效。此后每轮至少一半是污染带。双方都能看到警报。"
+
+msgid "TUT_REF_SEALED"
+msgstr "磁带顺序封存。\n你的示波器只有你能读。\n实体做决定时看不到你的读数。"
+
+msgid "TUT_REF_SCOPE"
+msgstr "读出磁带机内的磁带类型。只有示波器的使用者能读到结果。"
+
+msgid "TUT_REF_LOG"
+msgstr "最多辨认后面两盘未知磁带，结果只给使用者看。没有可读的磁带时，改领一件道具。"
+
+msgid "TUT_REF_DEGAUSS"
+msgstr "弹出当前磁带。道具盘有空位时再领一件。双方都能看见弹出的磁带和标签。"
+
+msgid "TUT_REF_OVERWRITE"
+msgstr "把当前磁带变成污染带。双方都能看见结果，只有使用者知道磁带原本是否受污染。"
+
+msgid "TUT_REF_JAMMER"
+msgstr "封锁对手道具，直到对手交出回合。双方都能看到干扰，磁带照常播放。"
+
+msgid "TUT_REF_HOOK"
+msgstr "随机毁掉对手的一件道具，抓钩本身不受影响。双方都能看见哪件被钩走。"
+
+msgid "TUT_REF_AMP"
+msgstr "本回合用扩音器播放原生污染带，伤害翻倍。目标若还活着，你会因反噬掉一格。双方都能看见增益灯。"
+
+msgid "TUT_REF_EARPLUGS"
+msgstr "恢复一格理智，最高五格。过载时失效。双方都能看见指针回升。"

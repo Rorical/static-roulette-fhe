@@ -1,0 +1,36 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://props/manual/field_manual.gd" id="1"]
+[ext_resource type="PackedScene" path="res://props/manual/field_manual.glb" id="2"]
+[ext_resource type="FontFile" path="res://fonts/fusion-pixel/fusion-pixel-12px-proportional-zh_hans.otf.woff2" id="3"]
+
+[sub_resource type="BoxShape3D" id="pick"]
+size = Vector3(0.32, 0.075, 0.25)
+
+[node name="FieldManual" type="Area3D"]
+position = Vector3(0.02, 0, 0.244)
+rotation_degrees = Vector3(0, -4, 0)
+scale = Vector3(0.76, 0.76, 0.76)
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("1")
+tag_text = "TUT_MANUAL_TITLE"
+
+[node name="Look" type="Node3D" parent="."]
+
+[node name="Book" parent="Look" instance=ExtResource("2")]
+
+[node name="Title" type="Label3D" parent="Look"]
+position = Vector3(0.013, 0.0345, -0.038)
+rotation_degrees = Vector3(-90, 0, 0)
+pixel_size = 0.00065
+modulate = Color(0.24, 0.09, 0.043, 1)
+text = "TUT_MANUAL_STAMP"
+font = ExtResource("3")
+font_size = 24
+outline_size = 0
+double_sided = false
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.03, 0)
+shape = SubResource("pick")

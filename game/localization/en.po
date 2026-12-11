@@ -123,3 +123,139 @@ msgstr "The wallet changed. Check your desk and try again."
 
 msgid "ERR_WALLET_PENDING"
 msgstr "Check the pending request in your wallet before trying again."
+
+# tutorial
+msgid "TUT_SPEAKER"
+msgstr "Control here. Use the loudspeaker. It plays to the entity, then hands over the turn."
+
+msgid "TUT_HEADPHONES"
+msgstr "Your turn. Put on the headphones. This one plays to you."
+
+msgid "TUT_KEEP_TURN"
+msgstr "White noise. No damage. The turn is still yours. Use the loudspeaker."
+
+msgid "TUT_COUNTS"
+msgstr "Fresh stock. %d white noise, %d contaminated. The order is sealed. Tap the queue tray to load."
+
+msgid "TUT_METER"
+msgstr "It read its own screen. Yours stays private. Tap your meter. One hit costs one mark. At zero, you're done."
+
+msgid "TUT_SPENT"
+msgstr "Spent tapes keep their labels. Tap the back tray. Count them to work out what's left."
+
+msgid "TUT_OVERLOAD_MARK"
+msgstr "The red band starts at two. Either needle gets there, we go into overload. Tap your meter."
+
+msgid "TUT_EARPLUGS"
+msgstr "Use the earplugs. They'll put one mark back while the room is stable."
+
+msgid "TUT_SCOPE"
+msgstr "Use the oscilloscope. The screen reads the loaded tape. Only you can read it."
+
+msgid "TUT_LOG"
+msgstr "The loaded tape is contaminated. Open the listening log to identify two tapes farther down the queue."
+
+msgid "TUT_DEGAUSS"
+msgstr "Both upcoming tapes are white noise. Use the degausser to eject this tape and draw an item."
+
+msgid "TUT_OVERWRITE"
+msgstr "Use the overwrite head. It leaves the loaded tape contaminated, where both sides can see."
+
+msgid "TUT_JAMMER"
+msgstr "Use the jammer. Its items will stay dead until its turn passes."
+
+msgid "TUT_JAMMED_PLAY"
+msgstr "Its tray is jammed. Play the overwritten tape through the loudspeaker."
+
+msgid "TUT_GRAPPLE"
+msgstr "Throw the grappling hook. It'll take one random item off its tray. Hooks are immune."
+
+msgid "TUT_AMP"
+msgstr "Turn the amp dial. Original contamination hits twice through the loudspeaker. Recoil costs a mark if it survives."
+
+msgid "TUT_AMP_PLAY"
+msgstr "The amp light is on. Play through the loudspeaker."
+
+msgid "TUT_OVERLOAD"
+msgstr "There's the beacon. Overload stays on. Earplugs are dead. Tap the beacon."
+
+msgid "TUT_SAFE_PLAY"
+msgstr "One white-noise tape left. Use the headphones and keep the turn."
+
+msgid "TUT_OVERLOAD_COUNTS"
+msgstr "Overload stock. %d white noise, %d contaminated. At least half will be contaminated. Tap the queue tray."
+
+msgid "TUT_FINISH"
+msgstr "One hit left in it. Use the loudspeaker."
+
+msgid "TUT_DONE"
+msgstr "Drill cleared. The field manual stays on the desk."
+
+msgid "TUT_SKIP"
+msgstr "Skip drill"
+
+msgid "TUT_RETURN"
+msgstr "Back to lobby"
+
+msgid "TUT_MANUAL_TITLE"
+msgstr "Field manual"
+
+msgid "TUT_MANUAL_STAMP"
+msgstr "MANUAL"
+
+msgid "TUT_MANUAL_PREV"
+msgstr "Previous"
+
+msgid "TUT_MANUAL_CLOSE"
+msgstr "Close"
+
+msgid "TUT_MANUAL_NEXT"
+msgstr "Next"
+
+msgid "TUT_MANUAL_TAPES"
+msgstr "Tape deck & trays"
+
+msgid "TUT_MANUAL_METERS"
+msgstr "Sanity meters"
+
+msgid "TUT_MANUAL_OVERLOAD"
+msgstr "Overload"
+
+msgid "TUT_MANUAL_SEALED"
+msgstr "Sealed order"
+
+msgid "TUT_REF_TAPES"
+msgstr "Both sides get the counts on every load. The order is sealed. Spent tapes show their labels.\n\nLoudspeaker plays to the other side and passes the turn. Headphones play to you. White noise in the headphones lets you go again."
+
+msgid "TUT_REF_METERS"
+msgstr "Five marks to start. A contaminated tape normally costs its listener one mark. Zero ends the duel. The small lamp marks whose turn it is. Both meters are public."
+
+msgid "TUT_REF_OVERLOAD"
+msgstr "Either meter reaching two or less trips the red beacon. Overload stays on. Earplugs stop working. Each new load is at least half contaminated. Both sides see the alarm."
+
+msgid "TUT_REF_SEALED"
+msgstr "The tape order is sealed.\nOnly you can read your oscilloscope.\nThe entity decides without seeing your reading."
+
+msgid "TUT_REF_SCOPE"
+msgstr "Reads the tape in the deck. Only the person using the oscilloscope can read the result."
+
+msgid "TUT_REF_LOG"
+msgstr "Identifies up to two unread tapes farther down the queue, for your eyes only. If there's nothing left to read, draw an item instead."
+
+msgid "TUT_REF_DEGAUSS"
+msgstr "Ejects the loaded tape and draws one item if your tray has room. Both sides see the discarded tape and its label."
+
+msgid "TUT_REF_OVERWRITE"
+msgstr "Makes the loaded tape contaminated. Both sides see the new label. Only the operator knows if the tape was already contaminated."
+
+msgid "TUT_REF_JAMMER"
+msgstr "Locks the other side's items until their turn passes. Both sides see the jam. Playback still works."
+
+msgid "TUT_REF_HOOK"
+msgstr "Destroys one random item on the other tray. Hooks are immune. Both sides see what was taken."
+
+msgid "TUT_REF_AMP"
+msgstr "Doubles the loudspeaker hit from original contamination this turn. You lose one mark to recoil if the target survives. Both sides see the amp light."
+
+msgid "TUT_REF_EARPLUGS"
+msgstr "Restore one mark, up to five. They stop working in overload. Both sides see the meter rise."
