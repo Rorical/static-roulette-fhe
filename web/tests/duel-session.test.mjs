@@ -207,3 +207,20 @@ test("idle reads recover spent labels after a transient failure without a new st
     { type: "spent", mode: "pvp", gameId: gameId.toString(), round: view.roundNumber, spent: [false, true] },
   ]);
 });
+
+test("spent-label retries share the restoration worker without overlapping private reads", async (t) => {
+  const { session } = settlementFixture(t);
+  const view = { ...expired, head: 1 };
+  let finishPrivateRead;
+  const privateRead = new Promise((resolve) => { finishPrivateRead = resolve; });
+  const spent = t.mock.fn(async () => [true]);
+  Object.assign(session, { seat: 0, shown: view, history: { spent }, readTapes: () => privateRead });
+  session.restoreLabels(gameId, view, 13, session.snapshotVersion, false);
+  await new Promise(setImmediate);
+  session.restoreLabels(gameId, view, 14, ++session.snapshotVersion, true);
+  await new Promise(setImmediate);
+  assert.equal(spent.mock.callCount(), 0);
+  finishPrivateRead([]);
+  await session.restoring;
+  assert.equal(spent.mock.callCount(), 1);
+});

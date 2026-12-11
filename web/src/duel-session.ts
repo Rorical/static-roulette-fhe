@@ -506,7 +506,10 @@ export class DuelSession {
     if (!request || this.spentReading || performance.now() < request.retryAt) return;
     this.spentReading = true;
     const { gameId, view, block } = request;
-    void this.history.spent(gameId, view, block, this.restoration).then((spent) => {
+    // The restoration worker serves one request at a time.
+    this.restoring = this.restoring.then(async () => {
+      if (this.spentRestore !== request) return;
+      const spent = await this.history.spent(gameId, view, block, this.restoration);
       if (this.spentRestore !== request) return;
       this.spentRestore = undefined;
       this.emit({ type: "spent", mode: this.mode, gameId: gameId.toString(), round: view.roundNumber, spent });
