@@ -3,7 +3,7 @@
 Static Roulette is a 3D cassette duel against an entity that makes its moves on Sepolia. It is an entry for Zama Season
 5 Confidential Gaming.
 
-Play URL (TODO).
+Play it at <https://rorical.github.io/static-roulette-fhe/> with a browser wallet on Sepolia.
 
 ## How to play
 
