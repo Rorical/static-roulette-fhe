@@ -14,6 +14,8 @@ contract StaticRoulette is StaticRouletteEntity, StaticRouletteEscrow {
 
     euint64 private _reservedPayout;
 
+    error UnexpectedPreviousGame(uint256 expectedPrevious, uint256 currentGame);
+
     /// @notice A live duel was abandoned and its stake kept by the house.
     /// @param gameId The abandoned game.
     event GameAbandoned(uint256 indexed gameId);
@@ -30,15 +32,18 @@ contract StaticRoulette is StaticRouletteEntity, StaticRouletteEscrow {
     /// @param stake The requested encrypted stake in CHIP base units.
     /// @param inputProof The stake input proof for this contract and main wallet.
     /// @param session The key authorized to play and read private tapes.
+    /// @param expectedPrevious The owner’s latest game ID when they requested this start, or zero for a first game.
     /// @return gameId The newly committed game.
     function startGame(
         externalEuint64 stake,
         bytes calldata inputProof,
-        address session
+        address session,
+        uint256 expectedPrevious
     ) external returns (uint256 gameId) {
         if (LEADERBOARD.pveWriter() != address(this)) revert InvalidLeaderboardWriter();
 
         uint256 previousId = currentGameOf[msg.sender];
+        if (previousId != expectedPrevious) revert UnexpectedPreviousGame(expectedPrevious, previousId);
         GameView storage previous = _games[previousId].state;
         if (previous.status == Status.PLAYING) {
             previous.status = Status.ABANDONED;

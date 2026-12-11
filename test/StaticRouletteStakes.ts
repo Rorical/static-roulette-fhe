@@ -32,6 +32,32 @@ describe("StaticRoulette stakes", function () {
     expect(await roulette.currentGameOf(player.address)).to.equal(0n);
   });
 
+  it("rejects a stale start without abandoning or debiting the newer game", async function () {
+    const { roulette, player, outsider, chips, leaderboard } = await deployHarness(1_000n * CHIP);
+    await confirmed(chips.faucet());
+    await approveGame(await chips.getAddress(), await roulette.getAddress(), player);
+
+    await expect(startPve(roulette, player, player.address, CHIP, 1n))
+      .to.be.revertedWithCustomError(roulette, "UnexpectedPreviousGame")
+      .withArgs(1n, 0n);
+    await confirmed(startPve(roulette, player, player.address, CHIP));
+    const first = await roulette.currentGameOf(player.address);
+    await expect(startPve(roulette, player, player.address, CHIP, first))
+      .to.emit(roulette, "GameAbandoned")
+      .withArgs(first);
+    const newer = await roulette.currentGameOf(player.address);
+    const pending = await roulette.getGame(newer);
+    const balance = await chips.confidentialBalanceOf(player.address);
+
+    await expect(startPve(roulette, player, outsider.address, CHIP, first))
+      .to.be.revertedWithCustomError(roulette, "UnexpectedPreviousGame")
+      .withArgs(first, newer);
+    expect(await roulette.currentGameOf(player.address)).to.equal(newer);
+    expect(await roulette.getGame(newer)).to.deep.equal(pending);
+    expect(await chips.confidentialBalanceOf(player.address)).to.equal(balance);
+    expect((await leaderboard.stats(player.address)).losses).to.equal(1n);
+  });
+
   it("clamps and escrows an encrypted stake, then pays twice the actual stake to the main wallet", async function () {
     const { roulette, player, outsider: session, chips, leaderboard } = await deployHarness(2_000n * CHIP);
     const [, , keeper] = await ethers.getSigners();
@@ -105,7 +131,7 @@ describe("StaticRoulette stakes", function () {
 
     // The first deposit stays in the bankroll. Replacing with a new stake from the
     // empty player wallet still pulls zero, even though the reserve has been released.
-    const abandon = startPve(roulette, player, player.address, 1_000n * CHIP);
+    const abandon = startPve(roulette, player, player.address, 1_000n * CHIP, first);
     await expect(abandon).to.emit(roulette, "GameAbandoned").withArgs(first);
     measureHcu("PvE Start, abandon previous game and escrow again", await confirmed(abandon));
     const replacement = await roulette.currentGameOf(player.address);
@@ -119,7 +145,7 @@ describe("StaticRoulette stakes", function () {
       "GameNotPlaying",
     );
 
-    await confirmed(startPve(roulette, outsider, outsider.address, 1_000n * CHIP));
+    await confirmed(startPve(roulette, outsider, outsider.address, 1_000n * CHIP, overlapping));
     const next = await roulette.currentGameOf(outsider.address);
     const { stakes } = await roulette.stakeHandles(next);
     expect(await fhevm.userDecryptEuint(FhevmType.euint64, stakes[0], address, outsider)).to.equal(1_000n * CHIP);
