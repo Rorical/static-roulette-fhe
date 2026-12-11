@@ -164,7 +164,7 @@ export function createBridge() {
 
   window.setInterval(() => {
     const chain = session;
-    chain?.retryRolls();
+    chain?.retryReads();
     if (!chain || commandRunning || background || (!walletChanged && !chain.observing)) return;
     background = navigator.locks?.request(LOCK, { ifAvailable: true }, async (lock) => {
       if (!lock) return;

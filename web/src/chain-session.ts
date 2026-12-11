@@ -78,8 +78,8 @@ export class ChainSession {
     return this.player && this.selected(this.player)?.view;
   }
 
-  retryRolls(): void {
-    if (this.player) this.selected(this.player)?.retryRolls();
+  retryReads(): void {
+    if (this.player) this.selected(this.player)?.retryReads();
   }
 
   get observing(): boolean {

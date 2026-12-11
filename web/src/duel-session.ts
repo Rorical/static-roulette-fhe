@@ -10,6 +10,16 @@ export const DEAL_GAS = 12_000_000n;
 const PLAY_GAS = 1_000_000n;
 const ITEM_GAS = 1_500_000n;
 const OBSERVED_BLOCKS = 128;
+const SPENT_RETRY_MS = 1_500;
+const SPENT_RETRY_MAX_MS = 30_000;
+
+type SpentRestore = {
+  gameId: bigint;
+  view: GameView;
+  block: number;
+  retryAt: number;
+  delay: number;
+};
 // Give the actor time to decrypt and mine a settlement while the peer watches.
 const PVP_SETTLE_GRACE_MS = 30_000;
 
@@ -30,7 +40,8 @@ export class DuelSession {
   private rollStart?: Block;
   private rollTarget?: Block;
   private rollReading = false;
-  private spentRestoreRound?: number;
+  private spentRestore?: SpentRestore;
+  private spentReading = false;
   private pendingObserved?: { seed: GameView["pendingSeed"]; since: number };
 
   constructor(
@@ -60,6 +71,7 @@ export class DuelSession {
 
   dispose(): void {
     this.snapshotVersion++;
+    this.spentRestore = undefined;
     this.rollGeneration++;
     this.decryption.dispose();
     this.restoration.dispose();
@@ -85,7 +97,7 @@ export class DuelSession {
   reopen(): void {
     this.matchKey = undefined;
     this.queueKey = undefined;
-    this.spentRestoreRound = undefined;
+    this.spentRestore = undefined;
     this.pendingObserved = undefined;
     this.shown = undefined;
     this.lastBlock = undefined;
@@ -345,7 +357,12 @@ export class DuelSession {
     this.retryRolls();
   }
 
-  retryRolls(): void {
+  retryReads(): void {
+    this.retryRolls();
+    this.retrySpent();
+  }
+
+  private retryRolls(): void {
     if (this.rollReading || !this.rollTarget || this.rollCursor === this.rollTarget.number) return;
     this.rollReading = true;
     const generation = this.rollGeneration;
@@ -400,10 +417,10 @@ export class DuelSession {
     // A PvE receipt can contain other moves with an ejection. Replay in log order
     // and restore the spent labels independently of animation and turn settlement.
     const events = this.history.decode(logs);
-    if (hasEjection && view.head) this.spentRestoreRound = view.roundNumber;
     this.shown = view;
     this.emitState(view, block.timestamp, events, [], null);
-    this.restoreLabels(this.gameId, view, block.number, ++this.snapshotVersion);
+    const needsSpent = hasEjection || this.spentRestore?.view.roundNumber === view.roundNumber;
+    this.restoreLabels(this.gameId, view, block.number, ++this.snapshotVersion, needsSpent);
   }
 
   private emitLifecycle(view: GameView, chainTime: number): void {
@@ -457,11 +474,17 @@ export class DuelSession {
   private emitSnapshot(view: GameView, block: Block): void {
     this.shown = view;
     this.emitState(view, block.timestamp, [], [], []);
-    this.spentRestoreRound = view.head ? view.roundNumber : undefined;
-    this.restoreLabels(this.gameId, view, block.number, ++this.snapshotVersion);
+    this.restoreLabels(this.gameId, view, block.number, ++this.snapshotVersion, true);
   }
 
-  private restoreLabels(gameId: bigint, view: GameView, block: number, version: number): void {
+  private restoreLabels(gameId: bigint, view: GameView, block: number, version: number, needsSpent: boolean): void {
+    const previous = this.spentRestore;
+    const sameRound = previous?.gameId === gameId && previous.view.roundNumber === view.roundNumber;
+    this.spentRestore = needsSpent && this.seat !== -1 && view.roundNumber && view.head
+      ? { gameId, view, block, retryAt: sameRound ? previous.retryAt : 0,
+        delay: sameRound ? previous.delay : SPENT_RETRY_MS }
+      : undefined;
+    this.retrySpent();
     if (this.seat === -1 || !view.roundNumber) return;
     const round = view.roundNumber;
     const isCurrent = () => this.gameId === gameId && this.snapshotVersion === version && this.shown?.roundNumber === round;
@@ -475,14 +498,23 @@ export class DuelSession {
       } catch {
         // Keep the confirmed view when private labels cannot be read.
       }
-      if (this.spentRestoreRound === round && view.head && isCurrent()) {
-        const spent = await this.history.spent(gameId, view, block, this.restoration);
-        if (isCurrent()) {
-          this.spentRestoreRound = undefined;
-          this.emit({ type: "spent", ...identity, spent });
-        }
-      }
     }).catch(() => { /* The public turn remains usable. */ });
+  }
+
+  private retrySpent(): void {
+    const request = this.spentRestore;
+    if (!request || this.spentReading || performance.now() < request.retryAt) return;
+    this.spentReading = true;
+    const { gameId, view, block } = request;
+    void this.history.spent(gameId, view, block, this.restoration).then((spent) => {
+      if (this.spentRestore !== request) return;
+      this.spentRestore = undefined;
+      this.emit({ type: "spent", mode: this.mode, gameId: gameId.toString(), round: view.roundNumber, spent });
+    }).catch(() => {
+      if (this.spentRestore !== request) return;
+      request.retryAt = performance.now() + request.delay;
+      request.delay = Math.min(request.delay * 2, SPENT_RETRY_MAX_MS);
+    }).finally(() => { this.spentReading = false; });
   }
 
   private async readTapes(

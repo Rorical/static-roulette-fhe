@@ -178,6 +178,32 @@ test("PvE replays bundled ejections and plays while spent labels restore separat
     { name: "TapeEjected", data: { position: 0, handle: cachedHash } },
     { name: "TapePlayed", data: { side: 1, toSpeaker: true, contaminated: true, doubled: false } },
   ]);
-  assert.equal(session.spentRestoreRound, next.roundNumber);
+  assert.equal(restoreLabels.mock.calls[0].arguments[4], true);
   assert.equal(restoreLabels.mock.callCount(), 1);
+});
+
+test("idle reads recover spent labels after a transient failure without a new state", async (t) => {
+  const { session, emit } = settlementFixture(t);
+  const view = { ...expired, head: 2, activeSide: 0 };
+  let attempts = 0;
+  const spent = t.mock.fn(async () => {
+    if (++attempts === 1) throw new Error("temporary RPC failure");
+    return [false, true];
+  });
+  Object.assign(session, { seat: 0, shown: view, history: { spent } });
+  session.restoreLabels(gameId, view, 13, session.snapshotVersion, true);
+  await new Promise(setImmediate);
+  assert.ok(session.spentRestore.retryAt > performance.now());
+  session.retryReads();
+  assert.equal(spent.mock.callCount(), 1);
+  session.spentRestore.retryAt = 0;
+  session.retryReads();
+  session.retryReads();
+  await new Promise(setImmediate);
+
+  assert.equal(spent.mock.callCount(), 2);
+  assert.equal(session.spentRestore, undefined);
+  assert.deepEqual(emit.mock.calls.map((call) => call.arguments[0]), [
+    { type: "spent", mode: "pvp", gameId: gameId.toString(), round: view.roundNumber, spent: [false, true] },
+  ]);
 });

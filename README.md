@@ -120,13 +120,14 @@ compared with the encrypted remaining contaminated count. The final slot uses th
 the announced composition, with a small modulo bias in the order. Replaying the published seed verifies the public draws
 while the separate tape samples stay encrypted.
 
-Fairness relies on Zama's coprocessor RNG, threshold KMS decryption, and the canonical chain. Given an included
-commitment on that chain, the game operator, players, and block producer or sequencer have no game-level way to peek at
-the seed before committing or substitute a new roll by changing the resolver or settlement block. The game contracts
-source their rolls from FHEVM. The deployer configures the result writers and funds the house at setup. Block producers
-can order, delay, or censor transactions, which can affect who joins first or whether an action makes its deadline. A
-reorg can remove a commitment. Anyone with a valid proof and gas can settle. A relayer or KMS outage can leave Arena
-slots and deposits locked because the timeout path is disabled during pending settlement.
+A pending commitment fixes the whole conditional settlement chain it triggers. Its seed becomes public before `resolve`,
+so anyone can foresee the public outcome, including follow-up entity item rolls and the public draws of a
+same-transaction deal. The verified outcome and the current game state fix those rolls. No one can change the chain
+between reveal and settlement. A PvE player can abandon first, which records a loss and forfeits the stake.
+
+Fairness relies on Zama's coprocessor RNG, threshold KMS decryption, and the canonical chain. Anyone with a valid proof
+and gas can settle. Block producers can order, delay, or censor transactions. A reorg can remove a commitment. A relayer
+or KMS outage can leave Arena slots and deposits locked because the timeout path is disabled during pending settlement.
 [Zama's encrypted randomness guide](https://docs.zama.org/protocol/solidity-guides/smart-contract/operations/random)
 
 ## Known limits
