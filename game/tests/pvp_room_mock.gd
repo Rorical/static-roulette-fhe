@@ -9,7 +9,10 @@ const GAME_ID := "7"
 const EARLIER_BLOCK_TIME := 1_500_000_000
 const LATER_BLOCK_TIME := 2_100_000_000
 
+var _room: Node
 var _director: Node
+var _packets: Array[String] = []
+var _booted := false
 var _scenario := "replay"
 var _locale := "en"
 var _capture_path := ""
@@ -43,30 +46,53 @@ func _start() -> void:
 			_verify = true
 	if _verify:
 		Engine.time_scale = 4.0
-	var room := ROOM.instantiate()
-	_director = room.get_node("DuelDirector")
-	_director.chain_transport = _command
-	root.add_child(room)
+	_room = ROOM.instantiate()
+	_director = _room.get_node("DuelDirector")
+	_room.dispatch = _command
+	_room.poll = func() -> String: return "" if _packets.is_empty() else _packets.pop_front()
+	root.add_child(_room)
 	TranslationServer.set_locale(_locale)
 	root.warp_mouse(root.size * 0.5)
 
 
-func _command(command: String, arguments: Array) -> void:
+func _command(command: String, arguments: Array) -> Variant:
 	match command:
+		"inviteGameId", "achievementAddress":
+			return ""
+		"loadLeaderboard":
+			_send({"type": "error", "command": command, "requestId": 1})
+			return 1
+		"loadAchievements":
+			_send({"type": "achievements", "items": []})
 		"resume":
-			_run_fixture.call_deferred()
+			if _booted:
+				_run_fixture.call_deferred()
+			else:
+				_booted = true
+				_send_wallet(not _verify)
+				_send({"type": "idle", "command": command})
+				_resume_lobby.call_deferred()
 		"claimTimeout":
 			if arguments != [GAME_ID]:
 				_fail("timeout cutoff submitted an incorrect game ID")
-				return
+				return null
 			_claimed = true
 			if not _verify:
 				_finish()
 		"play":
 			_finish()
+		"startPve":
+			pass
 		_:
 			print("Mock command %s %s" % [command, arguments])
 			_send({"type": "idle", "command": command})
+	return null
+
+
+func _resume_lobby() -> void:
+	await process_frame
+	await process_frame
+	_room._lobby._request("resume")
 
 
 func _run_fixture() -> void:
@@ -200,7 +226,7 @@ func _verify_timeout() -> void:
 	_chain_time = _view.deadline
 	_send_state([])
 	await create_timer(0.5).timeout
-	if not _director.turn_clock.is_expired() or _director.turn_clock.cutoff_switch.armed or not _director._controls.visible:
+	if not _director.turn_clock.is_expired() or _director.turn_clock.cutoff_switch.armed or not _room._lobby._console.visible:
 		_fail("an unfunded expired desk did not offer funding in place of the cutoff")
 		return
 	_send_wallet(true)
@@ -211,6 +237,8 @@ func _verify_timeout() -> void:
 		return
 
 	_send({"type": "deskReset"})
+	await process_frame
+	await process_frame
 	_director.turn_clock.cutoff_switch.pressed.emit()
 	_send_state([])
 	_send_clock(_view.deadline)
@@ -229,12 +257,12 @@ func _verify_timeout() -> void:
 		"needsFunds": false, "requestId": 4,
 	})
 	await create_timer(0.5).timeout
-	if not _claimed or _director._pending_command != "claimTimeout" or _director.turn_clock.cutoff_switch.armed:
+	if not _claimed or _room._pending != "claimTimeout" or _director.turn_clock.cutoff_switch.armed:
 		_fail("an unrelated completion or error released the timeout command")
 		return
 	_finish()
 	await create_timer(1.8).timeout
-	if not _director.result_panel.visible or _director.result_label.text != TranslationServer.translate("WIN"):
+	if _room._lobby._session.page != LobbySession.Page.RESULT or not _room._lobby._session.won:
 		_fail("claimTimeout did not show the seat-one victory")
 		return
 	if _director.turn_clock.is_claim_available():
@@ -245,6 +273,9 @@ func _verify_timeout() -> void:
 
 
 func _verify_lobby_start() -> void:
+	_room._lobby._return_to_lobby()
+	_room._lobby._select(LobbySession.Page.ENTITY)
+	_room._lobby._request("startPve")
 	_send({"type": "waiting", "command": "startPve", "stage": "deck"})
 	_send({"type": "deskReset"})
 	_send({
@@ -280,7 +311,7 @@ func _verify_lobby_start() -> void:
 
 	_send({"type": "idle", "command": "startPve"})
 	await create_timer(0.5).timeout
-	if not _director._desk_has_input or _director._chain_is_busy():
+	if not _director._desk_has_input or not _room._pending.is_empty():
 		_fail("lobby start completion left the settled player's moves locked")
 		return
 	print("PvE lobby start fixture passed")
@@ -327,7 +358,7 @@ func _send_state(events: Array, spent: Variant = null) -> void:
 
 
 func _send(message: Dictionary) -> void:
-	_director.receive_chain_message(message)
+	_packets.append(JSON.stringify(message))
 
 
 func _event(event_name: String, fields: Dictionary) -> Dictionary:
