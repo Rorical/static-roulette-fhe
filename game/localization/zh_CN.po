@@ -610,3 +610,6 @@ msgstr "常驻监听员"
 
 msgid "ACHIEVEMENT_REGULAR_CONDITION"
 msgstr "完成 10 局游戏。"
+
+msgid "ACHIEVEMENTS_UNLOCKED"
+msgstr "磁带已解锁"

@@ -80,6 +80,8 @@ func play_overload_alarm() -> void:
 ## Each sound gets its own player so that sounds can overlap. A player frees
 ## itself when its sound ends; the looping ambience never does.
 func _play(stream: AudioStream, volume_db := 0.0, bus := &"Master") -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	var player := AudioStreamPlayer.new()
 	player.stream = stream
 	player.volume_db = volume_db

@@ -1,4 +1,4 @@
-[gd_scene load_steps=21 format=3]
+[gd_scene load_steps=22 format=3]
 
 [ext_resource type="PackedScene" path="res://entities/unnamable/unnamable.tscn" id="1_entity"]
 [ext_resource type="Shader" path="res://rendering/vhs.gdshader" id="3_vhs"]
@@ -17,6 +17,7 @@
 [ext_resource type="PackedScene" path="res://ui/lobby/lobby.tscn" id="15_lobby"]
 [ext_resource type="PackedScene" path="res://ui/lobby/lobby_props.tscn" id="16_lobby_props"]
 [ext_resource type="PackedScene" path="res://ui/board/terminal.tscn" id="17_terminal"]
+[ext_resource type="Script" path="res://room/room_archive.gd" id="18_archive"]
 
 [sub_resource type="Environment" id="environment"]
 background_mode = 1
@@ -168,6 +169,14 @@ color = Color(0.8, 0.05, 0.02, 0)
 
 [node name="WagerLobby" parent="Instruments" node_paths=PackedStringArray("props") instance=ExtResource("15_lobby")]
 props = NodePath("../../World/Viewport/LobbyProps")
+
+[node name="TapeArchive" type="Control" parent="Instruments"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+texture_filter = 1
+script = ExtResource("18_archive")
 
 [node name="Tape" type="CanvasLayer" parent="."]
 layer = 2

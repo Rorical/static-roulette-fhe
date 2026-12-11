@@ -23,7 +23,7 @@ const HEADPHONES_LEAN := Vector3(0.0, -0.025, -0.02)
 @export var turn_clock: TurnClock
 
 signal command_requested(command: String, arguments: Array)
-signal verdict(won: bool)
+signal verdict(mode: String, game_id: String, won: bool)
 
 var _chain := ChainDuelSource.new()
 var _messages: Array[Dictionary] = []
@@ -237,7 +237,7 @@ func _replay_state(message: Dictionary) -> void:
 			return
 		sounds.play_result(won)
 	_verdict_shown = true
-	verdict.emit(won)
+	verdict.emit(message.mode, message.gameId, won)
 
 
 func _apply_snapshot_labels(message: Dictionary) -> void:

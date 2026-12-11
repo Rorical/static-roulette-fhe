@@ -21,6 +21,7 @@ var _unlock_hints: Dictionary[int, Dictionary] = {}
 var _selected := 1
 var _wallet_generation := 0
 var _claim_pending := 0
+var _claim_blocked := false
 var _failed_claim := 0
 var _open := false
 var _has_snapshot := false
@@ -162,6 +163,12 @@ func receive_bridge_message(message: Dictionary, generation := -1) -> void:
 						_refresh()
 
 
+func set_claim_blocked(blocked: bool) -> void:
+	if _claim_blocked != blocked:
+		_claim_blocked = blocked
+		_refresh()
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSLATION_CHANGED and is_instance_valid(_rack):
 		_refresh()
@@ -287,6 +294,7 @@ func _refresh() -> void:
 	_controls.update_display(
 		_open, _selected, _items, owned_count if _has_snapshot else -1, status, action,
 		_loading or (_claim_pending != 0 and action != "ACHIEVEMENTS_EXPLORER")
+		or (_claim_blocked and action in ["ACHIEVEMENTS_CLAIM", "ACHIEVEMENTS_RETRY"])
 	)
 
 
@@ -326,7 +334,7 @@ func _activate() -> void:
 	if not link.is_empty():
 		OS.shell_open(link)
 		return
-	if _claim_pending != 0 or not _can_claim(_selected):
+	if _claim_blocked or _claim_pending != 0 or not _can_claim(_selected):
 		return
 	_claim_pending = _selected
 	_failed_claim = 0

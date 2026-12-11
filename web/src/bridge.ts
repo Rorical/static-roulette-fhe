@@ -223,6 +223,7 @@ export function createBridge() {
       if (typeof toSpeaker !== "boolean") throw new InterfaceError("ERR_INPUT");
       return chain.move("play", toSpeaker);
     }),
+    achievementAddress: () => import.meta.env.VITE_STATIC_ACHIEVEMENTS_ADDRESS ?? "",
     inviteGameId: () => inviteId,
     inviteBaseUrl: () => base.href,
     copyInvite: (id: string) => {

@@ -610,3 +610,6 @@ msgstr "Regular"
 
 msgid "ACHIEVEMENT_REGULAR_CONDITION"
 msgstr "Finish 10 games."
+
+msgid "ACHIEVEMENTS_UNLOCKED"
+msgstr "Tape Unlocked"

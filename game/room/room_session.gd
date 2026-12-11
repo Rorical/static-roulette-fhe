@@ -15,8 +15,10 @@ var _origin := ""
 var _settling := false
 var _stage := ""
 var _funded := false
+var _wallet_address: Variant
 var _following_desk := false
 var _terminal_open := false
+var _archive_open := false
 var _manual_open := false
 var _training := false
 var _terminal_key: Button
@@ -26,6 +28,7 @@ var _terminal_key: Button
 @onready var _lobby: WagerLobby = $Instruments/WagerLobby
 @onready var _director := $DuelDirector
 @onready var _terminal := $World/Viewport/RoomTerminal
+@onready var _archive := $Instruments/TapeArchive
 @onready var _manual := $World/Viewport/Desk/FieldManual
 
 
@@ -50,9 +53,13 @@ func _ready() -> void:
 	_terminal.inspection_changed.connect(_terminal_changed)
 	_manual.reading_changed.connect(_manual_changed)
 	_add_terminal_key()
+	var contract_address := str(dispatch.call("achievementAddress", [])) if dispatch.is_valid() else ""
+	_archive.bind_room(_world, _request.bind("archive"), contract_address, _lobby.theme)
+	_archive.inspection_changed.connect(_archive_changed)
 	_lobby.open_lobby(str(dispatch.call("inviteGameId", [])) if dispatch.is_valid() else "")
 	if dispatch.is_valid():
 		_terminal.reload_leaderboard()
+		_archive.reload_collection()
 		_request("resume", [], "boot")
 	_refresh_controls()
 
@@ -123,7 +130,12 @@ func _receive(message: Dictionary) -> void:
 				origin = "lobby"
 			elif command == "loadLeaderboard":
 				origin = "terminal"
+			elif command == "loadAchievements":
+				origin = "archive"
 		"wallet":
+			if _wallet_address != null and message.address != _wallet_address:
+				_following_desk = false
+			_wallet_address = message.address
 			_funded = message.sessionFunded
 			if not message.connected:
 				_settling = false
@@ -141,6 +153,8 @@ func _deliver(message: Dictionary, origin: String) -> void:
 			_lobby.receive_message(message)
 		elif origin == "terminal":
 			_terminal.apply_message(message)
+		elif origin == "archive":
+			_archive.apply_packet(message)
 		if origin == "boot" and message.type == "error":
 			_lobby.receive_message(_command_error("recover", message.message))
 		return
@@ -161,6 +175,7 @@ func _deliver(message: Dictionary, origin: String) -> void:
 		return
 	_lobby.receive_message(message)
 	_terminal.apply_message(message)
+	_archive.apply_packet(message)
 
 
 func _match_changed(message: Dictionary, _token: int) -> void:
@@ -177,23 +192,28 @@ func _leave_desk() -> void:
 	_refresh_controls()
 
 
-func _show_result(won: bool) -> void:
-	_lobby.show_result(_lobby.current_desk_token(), won)
+func _show_result(mode: String, game_id: String, won: bool) -> void:
+	var token := _lobby.desk_token_for(mode, game_id)
+	if token != -1:
+		_lobby.show_result(token, won)
+		_archive.present_result(mode, game_id)
 
 
 func _refresh_controls() -> void:
 	var busy := not _pending.is_empty() or _settling
 	var recovering := _lobby.has_wallet_request()
-	var inspecting := _terminal_open or _manual_open or _training
+	var inspecting := _terminal_open or _manual_open or _archive_open or _training
 	_terminal.set_wallet_blocked(busy or recovering)
+	_archive.set_claim_blocked(busy or recovering)
 	_lobby.set_bridge_status(busy, _stage if busy else "")
 	_director.set_controls(_funded, busy or inspecting or _lobby.desk_blocked())
-	_manual.is_enabled = not _terminal_open and not _training
+	_manual.is_enabled = not (_terminal_open or _archive_open or _training)
 
 
 func _add_terminal_key() -> void:
 	const Face := preload("res://ui/board/terminal_face.gd")
-	_terminal_key = Face.button("CRT", Face.AMBER, 42)
+	_terminal_key = Face.button("CRT", Face.AMBER, 44)
+	_terminal_key.theme = _lobby.theme
 	_terminal_key.accessibility_name = "BOARD_WALLET"
 	_terminal_key.custom_minimum_size.x = 72
 	_terminal_key.pressed.connect(_terminal.inspect.bind(true))
@@ -215,12 +235,18 @@ func _terminal_changed(open: bool) -> void:
 
 func _manual_changed(open: bool) -> void:
 	_manual_open = open
-	_terminal.set_inspection_enabled(not open)
+	_sync_inspection()
+
+
+func _archive_changed(open: bool) -> void:
+	_archive_open = open
 	_sync_inspection()
 
 
 func _sync_inspection() -> void:
-	var visible := not (_terminal_open or _manual_open or _training)
+	_terminal.set_inspection_enabled(not (_manual_open or _archive_open or _training))
+	_archive.visible = not (_terminal_open or _manual_open or _training)
+	var visible := not (_terminal_open or _manual_open or _archive_open or _training)
 	_lobby.visible = visible
 	_terminal_key.visible = visible
 	_refresh_controls()

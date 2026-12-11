@@ -53,6 +53,7 @@ func _ready() -> void:
 	var room := room_scene.instantiate()
 	room.set_script(null)
 	room.get_node("Instruments/WagerLobby").free()
+	room.get_node("Instruments/TapeArchive").free()
 	room.get_node("World/Viewport/LobbyProps").hide()
 	room.get_node("World/Viewport/RoomTerminal").hide()
 	room.get_node("DuelDirector").free()

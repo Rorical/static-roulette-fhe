@@ -121,7 +121,7 @@ func amount(value: String) -> void:
 
 func reels(value: String, edit: Callable, step: Callable) -> void:
 	var row := _selector_row()
-	var minus := _button("−", step.bind(-10), false, false)
+	var minus := _button("-", step.bind(-10), false, false)
 	minus.custom_minimum_size.x = 46
 	minus.accessibility_name = tr("LOBBY_LOWER")
 	row.add_child(minus)

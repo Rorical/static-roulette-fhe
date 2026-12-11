@@ -41,7 +41,7 @@ func _ready() -> void:
 	_count = _label(_detail, AMBER)
 	_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_back = _key(_detail)
-	_back.text = "←"
+	_back.text = "<"
 	_back.pressed.connect(exited.emit)
 	for id: int in CATALOG.ENTRIES:
 		var slot := _key(_detail, true)
