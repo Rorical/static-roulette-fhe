@@ -22,6 +22,24 @@ export class DuelHistory {
     return logs.sort((a, b) => a.blockNumber - b.blockNumber || a.index - b.index);
   }
 
+  async latestRoll(gameId: bigint, block: number): Promise<Log | undefined> {
+    let end = block;
+    let width = HISTORY_BLOCKS;
+    while (end >= 0) {
+      const start = Math.max(0, end - width + 1);
+      const roll = (await this.logs(gameId, start, end, ["SeedRevealed"])).at(-1);
+      if (roll || start === 0) return roll;
+      const state = await this.duel.getGame(gameId, { blockTag: start - 1 }).catch((error: unknown) => {
+        if (isError(error, "BAD_DATA") && error.value === "0x") return undefined;
+        throw error;
+      });
+      // Before the first deal, only a rejected match can have consumed a seed.
+      if (!state || (Number(state.roundNumber) === 0 && Number(state.status) !== 5)) return;
+      end = start - 1;
+      width *= 2;
+    }
+  }
+
   private async range(topics: (string[] | string | null)[], fromBlock: number, toBlock: number): Promise<Log[]> {
     try {
       return await this.provider.getLogs({ address: this.address, topics, fromBlock, toBlock });
@@ -47,14 +65,14 @@ export class DuelHistory {
     const events: DuelEvent[] = [];
     for (const log of [...logs].sort((a, b) => a.blockNumber - b.blockNumber || a.index - b.index)) {
       const parsed = this.duel.interface.parseLog(log);
-      if (!parsed) continue;
+      if (!parsed || parsed.name === "SeedRevealed") continue;
       const data: DuelEvent["data"] = {};
       for (const [key, value] of Object.entries(parsed.args.toObject())) {
         if (key !== "gameId") data[key] = typeof value === "bigint" ? Number(value) : value;
       }
       if (parsed.name === "TapeEjected") {
         const result = await decryption.publicValue(data.handle as Handle);
-        data.contaminated = Boolean(result.value);
+        data.contaminated = Boolean(result);
       }
       events.push({ name: parsed.name, data });
     }

@@ -1,8 +1,8 @@
-import { getBigInt, isError, keccak256, type Block, type Contract, type JsonRpcProvider,
+import { getBigInt, keccak256, type Block, type Contract, type JsonRpcProvider,
   type TransactionReceipt, type Wallet } from "ethers";
 import { SEPOLIA_ID } from "./contract";
 import { InterfaceError } from "./deadline";
-import { definitelyRejected, isNonceError, TransactionJournal, type Intent } from "./transaction-journal";
+import { definitelyRejected, insufficientFunds, isNonceError, TransactionJournal, type BurnerIntent, type PendingTransaction } from "./transaction-journal";
 
 export class BurnerTransactions {
   private nonce?: number;
@@ -14,7 +14,6 @@ export class BurnerTransactions {
 
   constructor(
     private readonly provider: JsonRpcProvider,
-    private readonly duel: Contract,
     private readonly burner: Wallet,
     private readonly journal: TransactionJournal,
   ) {}
@@ -24,10 +23,11 @@ export class BurnerTransactions {
   }
 
   async submit(
-    intent: Exclude<Intent, "fund">, args: unknown[], gasLimit: bigint, block: Block,
+    duel: Contract, intent: BurnerIntent, args: unknown[], gasLimit: bigint, block: Block,
+    game: NonNullable<PendingTransaction["game"]>,
   ): Promise<TransactionReceipt | null> {
     const [request, nonce, fees] = await Promise.all([
-      this.duel[intent].populateTransaction(...args),
+      duel[intent].populateTransaction(...args),
       this.nonce ?? this.provider.getTransactionCount(this.burner.address, "pending"),
       this.feesFor(block),
     ]);
@@ -38,7 +38,7 @@ export class BurnerTransactions {
     });
     const pending = {
       hash: keccak256(signed), sender: this.burner.address, nonce,
-      intent, signed, unseenSince: Date.now(),
+      intent, game, signed, unseenSince: Date.now(),
     };
     // Persist the signed hash before broadcast, even if the RPC reply is lost.
     this.journal.record(pending);
@@ -50,7 +50,7 @@ export class BurnerTransactions {
       if (nonceError) this.invalidateNonce();
       if (definitelyRejected(error)) {
         this.journal.discard();
-        if (isError(error, "INSUFFICIENT_FUNDS")) throw error;
+        if (insufficientFunds(error)) throw new InterfaceError("ERR_FUNDS");
         throw new InterfaceError("ERR_TX_FAILED");
       }
     }

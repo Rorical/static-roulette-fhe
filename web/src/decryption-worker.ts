@@ -1,16 +1,17 @@
 import {
   createInstance, initSDK, SepoliaConfig, type FhevmInstance,
-  type KmsUserDecryptEIP712Type, type UserDecryptResults,
+  type KmsUserDecryptEIP712Type, type PublicDecryptResults, type UserDecryptResults,
 } from "@zama-fhe/relayer-sdk/web";
-import { FetchRequest, JsonRpcProvider, toQuantity } from "ethers";
+import { FetchRequest, JsonRpcProvider, hexlify, toQuantity } from "ethers";
 
 export type Handle = `0x${string}`;
 
 export interface Operations {
-  initialize: { input: { rpc: string; contract: string; player: string }; output: string };
-  public: { input: Handle; output: { value: bigint | boolean; proof: string } };
+  initialize: { input: { rpc: string; contracts: string[]; player: string }; output: string };
+  public: { input: Handle[]; output: PublicDecryptResults };
+  encryptStake: { input: { contract: string; owner: string; amount: bigint }; output: { handle: string; proof: string } };
   authorize: { input: null; output: KmsUserDecryptEIP712Type };
-  private: { input: { handles: Handle[]; signature: string }; output: UserDecryptResults };
+  private: { input: { contract: string; handles: Handle[]; signature: string }; output: UserDecryptResults };
 }
 
 type Request = {
@@ -19,7 +20,7 @@ type Request = {
 
 const DURATION = 1;
 let sdk: FhevmInstance;
-let contract: string;
+let contracts: string[];
 let player: string;
 let keys: ReturnType<FhevmInstance["generateKeypair"]>;
 let start: number;
@@ -27,7 +28,7 @@ let start: number;
 async function execute(request: Request) {
   switch (request.method) {
     case "initialize":
-      ({ contract, player } = request.input);
+      ({ contracts, player } = request.input);
       await initSDK({ thread: 0 });
       {
         const rpc = new FetchRequest(request.input.rpc);
@@ -44,22 +45,22 @@ async function execute(request: Request) {
         });
       }
       return SepoliaConfig.aclContractAddress;
-    case "public": {
-      const handle = request.input;
-      const result = await sdk.publicDecrypt([handle]);
-      const value = result.clearValues[handle];
-      if (typeof value !== "bigint" && typeof value !== "boolean") throw new Error("Unexpected public outcome");
-      return { value, proof: result.decryptionProof };
+    case "public":
+      return sdk.publicDecrypt(request.input);
+    case "encryptStake": {
+      const { contract, owner, amount } = request.input;
+      const { handles, inputProof } = await sdk.createEncryptedInput(contract, owner).add64(amount).encrypt();
+      return { handle: hexlify(handles[0]), proof: hexlify(inputProof) };
     }
     case "authorize":
       keys = sdk.generateKeypair();
       start = Math.floor(Date.now() / 1000) - 60;
-      return sdk.createEIP712(keys.publicKey, [contract], start, DURATION);
+      return sdk.createEIP712(keys.publicKey, contracts, start, DURATION);
     case "private": {
-      const { handles, signature } = request.input;
+      const { contract, handles, signature } = request.input;
       return sdk.userDecrypt(
         handles.map((handle) => ({ handle, contractAddress: contract })),
-        keys.privateKey, keys.publicKey, signature, [contract], player, start, DURATION,
+        keys.privateKey, keys.publicKey, signature, contracts, player, start, DURATION,
       );
     }
   }

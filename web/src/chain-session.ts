@@ -1,399 +1,525 @@
 import {
-  Contract, FetchRequest, JsonRpcProvider, Wallet, ZeroHash, getAddress, isError,
-  parseEther, toBeHex, toQuantity, type Block, type Eip1193Provider, type TransactionReceipt,
+  Contract, FetchRequest, JsonRpcProvider, Wallet, parseEther, toQuantity,
+  type TransactionReceipt,
 } from "ethers";
 import { BurnerTransactions } from "./burner-transactions";
-import { duelAbi, SEPOLIA_ID, toView, type GameView, type TapeKnowledge } from "./contract";
-import { Decryption } from "./decryption";
-import { InterfaceError, withDeadline } from "./deadline";
-import { DuelHistory } from "./duel-history";
-import { definitelyRejected, TransactionJournal, UNSEEN_WAIT, type PendingTransaction } from "./transaction-journal";
+import {
+  SEPOLIA_ID, Status, arenaAbi, chipAbi, leaderboardAbi, pveAbi, toView, type GameView, type Mode,
+} from "./contract";
+import { InterfaceError } from "./deadline";
+import { DEAL_GAS, DuelSession } from "./duel-session";
+import { leaderboardPage } from "./leaderboard";
+import { MainWallet } from "./main-wallet";
+import { OwnerAmounts } from "./owner-amounts";
+import { TransactionJournal, type OwnerIntent, type PendingTransaction } from "./transaction-journal";
 
 const FUND_AMOUNT = parseEther("0.01");
 const MINIMUM_BALANCE = parseEther("0.0001");
-// The mined block can deal more tapes than the block used by estimateGas.
-const DEAL_GAS = 12_000_000n;
-// Sepolia play used 548,439 gas. Non-degausser items do not deal a new round.
-const PLAY_GAS = 1_000_000n;
-const ITEM_GAS = 1_500_000n;
-const DEGAUSSER = 2;
-const SESSION_KEY = "static-roulette:sepolia:burner:v1";
+const OPERATOR_SECONDS = 30 * 24 * 60 * 60;
+const LEGACY_BURNER = "static-roulette:sepolia:burner:v1";
+
+export interface Addresses {
+  pve: string;
+  arena: string;
+  chip: string;
+  leaderboard: string;
+}
+
+interface Player {
+  key: string;
+  wallet: MainWallet;
+  burner: Wallet;
+  journal: TransactionJournal;
+  transactions: BurnerTransactions;
+  legacy?: TransactionJournal;
+  amounts: OwnerAmounts;
+  games: Record<Mode, DuelSession>;
+  mode?: Mode;
+  balance?: bigint;
+  needsTopUp: boolean;
+  balanceCheckedAt?: number;
+  fundingSeed?: string;
+  expiryTimer?: ReturnType<typeof setTimeout>;
+  operator: { pve: boolean; arena: boolean };
+}
 
 export class ChainSession {
   private readonly provider: JsonRpcProvider;
-  private readonly duel: Contract;
-  private readonly burner: Wallet;
-  private readonly decryption: Decryption;
-  private readonly history: DuelHistory;
-  private readonly restoration: Decryption;
-  private restoring: Promise<void> = Promise.resolve();
-  private snapshotVersion = 0;
-  private shown?: GameView;
-  private readonly journal: TransactionJournal;
-  private readonly transactions: BurnerTransactions;
+  private readonly chip: Contract;
+  private readonly leaderboard: Contract;
   private configured = false;
-  private fundingBalance?: bigint;
-  private needsTopUp = false;
-  private gameId = 0n;
-  private lastBlock?: Block;
+  private player?: Player;
+  private generation = 0;
 
   constructor(
-    rpc: string,
-    private readonly address: string,
+    private readonly rpc: string,
+    private readonly addresses: Addresses,
     private readonly emit: (message: object) => void,
   ) {
     const request = new FetchRequest(rpc);
     request.timeout = 30_000;
     this.provider = new JsonRpcProvider(request, SEPOLIA_ID, { staticNetwork: true, cacheTimeout: -1 });
-    const existingKey = localStorage.getItem(SESSION_KEY);
-    this.burner = new Wallet(existingKey ?? Wallet.createRandom().privateKey, this.provider);
-    if (!existingKey) localStorage.setItem(SESSION_KEY, this.burner.privateKey);
-    this.duel = new Contract(address, duelAbi, this.burner);
-    this.decryption = new Decryption(rpc, address, this.burner);
-    this.restoration = new Decryption(rpc, address, this.burner);
-    this.history = new DuelHistory(this.provider, this.duel, address, this.decryption);
-    this.journal = new TransactionJournal(this.provider, SESSION_KEY + ":pending:" + this.burner.address);
-    this.transactions = new BurnerTransactions(this.provider, this.duel, this.burner, this.journal);
+    this.chip = new Contract(addresses.chip, chipAbi, this.provider);
+    this.leaderboard = new Contract(addresses.leaderboard, leaderboardAbi, this.provider);
   }
 
-  static hasBurner(): boolean {
-    return localStorage.getItem(SESSION_KEY) !== null;
+  get walletGeneration(): number { return this.generation; }
+  get walletAddress(): string | undefined { return this.player?.wallet.address; }
+
+  get displayedView(): GameView | undefined {
+    return this.player && this.selected(this.player)?.view;
+  }
+
+  get observing(): boolean {
+    return this.player?.mode === "pvp" && this.player.games.pvp.observing;
+  }
+
+  invalidateWallet(): void {
+    this.generation++;
+    const player = this.player;
+    if (!player) return;
+    this.player = undefined;
+    for (const game of Object.values(player.games)) game.dispose();
+    clearTimeout(player.expiryTimer);
+    player.amounts.dispose();
+    this.emitWallet();
+    this.emit({ type: "session", funded: false, hasGame: false });
+    this.emit({ type: "deskReset" });
   }
 
   private async configure(): Promise<void> {
-    if (!this.configured) {
-      if (BigInt(await this.provider.send("eth_chainId", [])) !== SEPOLIA_ID) {
-        throw new InterfaceError("ERR_RPC_CHAIN");
-      }
-      if (await this.provider.getCode(this.address) === "0x") throw new InterfaceError("ERR_NO_CONTRACT");
-      this.configured = true;
+    if (this.configured) return;
+    if (BigInt(await this.provider.send("eth_chainId", [])) !== SEPOLIA_ID) {
+      throw new InterfaceError("ERR_RPC_CHAIN");
     }
+    const codes = await Promise.all(Object.values(this.addresses).map((address) => this.provider.getCode(address)));
+    if (codes.includes("0x")) throw new InterfaceError("ERR_NO_CONTRACT");
+    this.configured = true;
+  }
+
+  async connect(prompt: boolean): Promise<void> {
+    const account = await MainWallet.account(prompt);
+    if (this.player?.wallet.address === account?.address) return;
+    this.invalidateWallet();
+    if (!account) return;
+    const { address, injected } = account;
+    const key = ["static-roulette", SEPOLIA_ID, ...Object.values(this.addresses), address].join(":");
+    const burnerKey = ["static-roulette", SEPOLIA_ID, "burner", address].join(":");
+    const legacyOwner = localStorage.getItem(LEGACY_BURNER + ":owner");
+    const legacyKey = !legacyOwner || legacyOwner === address ? localStorage.getItem(LEGACY_BURNER) : null;
+    const burner = new Wallet(localStorage.getItem(burnerKey) ?? legacyKey ?? Wallet.createRandom().privateKey, this.provider);
+    localStorage.setItem(burnerKey, burner.privateKey);
+    if (legacyKey && !legacyOwner) localStorage.setItem(LEGACY_BURNER + ":owner", address);
+    const journal = new TransactionJournal(this.provider, key + ":pending:" + burner.address);
+    const legacy = legacyKey ? new TransactionJournal(this.provider, LEGACY_BURNER + ":pending:" + burner.address) : undefined;
+    const generation = this.generation;
+    const wallet = new MainWallet(address, injected, journal, () => generation === this.generation);
+    const transactions = new BurnerTransactions(this.provider, burner, journal);
+    const amounts = new OwnerAmounts(this.rpc, this.chip, address, wallet, [
+      this.addresses.chip, this.addresses.pve, this.addresses.arena,
+    ]);
+    const game = (mode: Mode, contract: string, abi: string[]) => new DuelSession(
+      this.rpc, this.provider, new Contract(contract, abi, burner), contract, mode, address, burner, transactions,
+      (message) => {
+        if (this.player?.mode === mode && generation === this.generation) this.emit(message);
+      },
+      (duel, view) => { void this.revealGame(duel, view).catch(() => {}); },
+      () => generation === this.generation,
+      () => { if (this.player?.mode === mode && generation === this.generation) this.updateBalance(this.player); },
+    );
+    this.player = {
+      key, burner, journal, legacy, wallet, transactions, amounts,
+      games: { pve: game("pve", this.addresses.pve, pveAbi), pvp: game("pvp", this.addresses.arena, arenaAbi) },
+      operator: { pve: false, arena: false }, needsTopUp: false,
+    };
   }
 
   async prepare(): Promise<boolean> {
     await this.configure();
-    const pending = this.journal.read();
+    const player = this.player;
+    if (!player) return false;
+    const { journal, pending } = this.pendingWrite(player);
     if (!pending) return false;
-    await this.readSession();
-    const succeeded = (await this.journal.recover(pending))?.status === 1;
-    if (pending.intent !== "fund") this.transactions.invalidateNonce();
-    if (succeeded && pending.intent === "fund") this.needsTopUp = false;
-    const ready = await this.readSession();
-    if (!succeeded) throw new InterfaceError("ERR_TX_FAILED");
-    if (ready?.funded) await this.progress(ready.view);
+    if (!pending.hash) throw new InterfaceError("ERR_WALLET_PENDING");
+    await this.readSession(player);
+    const receipt = await journal.recover(pending);
+    if (pending.signed) player.transactions.invalidateNonce();
+    if (pending.intent === "fund" && receipt?.status === 1) player.needsTopUp = false;
+    if (this.player !== player) return true;
+    await this.recoverGame(player, pending, receipt);
+    await this.readSession(player);
+    if (receipt?.status !== 1 && !this.superseded(player, pending)) {
+      throw new InterfaceError("ERR_TX_FAILED");
+    }
+    if (this.selected(player)?.view?.status !== Status.Finished) this.updateBalance(player);
     return true;
   }
 
-  async showSession(): Promise<void> {
+  private async recoverGame(player: Player, pending: PendingTransaction, receipt: TransactionReceipt | null) {
+    if (receipt?.status !== 1 || !pending.game) return;
+    const contract = pending.game.contract;
+    const game = Object.values(player.games).find(({ address }) => address === contract);
+    if (!game || this.selected(player) !== game) return;
+    if (["startGame", "enterQueue", "createPrivate", "joinPrivate"].includes(pending.intent)) {
+      await game.afterEntry(receipt, pending.intent === "joinPrivate" ? BigInt(pending.game.id) : undefined);
+    } else if (game.id === BigInt(pending.game.id)) {
+      await game.applyReceipt(receipt);
+    }
+  }
+
+  private pendingWrite(player: Player) {
+    const journal = player.legacy?.read() ? player.legacy : player.journal;
+    return { journal, pending: journal.read() };
+  }
+
+  private requestId(pending: PendingTransaction): string {
+    return pending.walletRequest?.id ?? `legacy:${pending.sender}:${pending.unseenSince ?? 0}`;
+  }
+
+  publishWalletRequest(): void {
+    if (!this.player) return;
+    const { pending } = this.pendingWrite(this.player);
+    if (pending && !pending.hash) {
+      this.emit({ type: "walletRequest", id: this.requestId(pending), intent: pending.intent,
+        canIdentify: !!pending.walletRequest });
+    }
+  }
+
+  async recoverWalletRequest(id: string, hash: string): Promise<void> {
+    const { journal } = this.pendingWrite(this.owner());
+    await journal.identifyWalletRequest(id, hash);
+    if (!await this.prepare()) throw new InterfaceError("ERR_TX_PENDING");
+  }
+
+  abandonWalletRequest(id: string): void {
+    const { journal, pending } = this.pendingWrite(this.owner());
+    if (!pending || pending.hash || this.requestId(pending) !== id) throw new InterfaceError("ERR_INPUT");
+    journal.discard();
+    this.emitWallet();
+  }
+
+  private superseded(player: Player, pending: PendingTransaction): boolean {
+    if (!pending.game || !["resolve", "advanceEntity", "claimTimeout"].includes(pending.intent)) return false;
+    const game = pending.game.contract === this.addresses.pve ? player.games.pve : player.games.pvp;
+    return !!game.view && (game.id.toString() !== pending.game.id || game.view.status !== Status.Playing ||
+      game.view.pendingSeed !== pending.game.pendingSeed);
+  }
+
+  async resume(mode?: Mode, progress = true): Promise<void> {
     await this.configure();
-    await this.readSession();
+    const player = this.player;
+    if (!player) {
+      this.emitWallet();
+      this.emit({ type: "session", funded: false, hasGame: false });
+      return;
+    }
+    if (mode) this.select(player, mode);
+    const game = await this.readSession(player);
+    if (progress && this.funded(player)) await game?.progress();
+  }
+
+  async observe(): Promise<boolean | undefined> {
+    const player = this.player;
+    if (!player || !this.observing) return;
+    const game = player.games.pvp;
+    await game.sync(await game.currentId());
+    const seed = game.view?.pending ? game.view.pendingSeed : undefined;
+    const newPending = seed !== undefined && seed !== player.fundingSeed;
+    if (!this.funded(player) && (newPending || Date.now() - (player.balanceCheckedAt ?? 0) >= 6_000)) {
+      await this.readSession(player);
+    }
+    player.fundingSeed = seed;
+    if (this.player !== player || !game.view?.pending || !this.funded(player)) return;
+    await this.prepare();
+    await game.progress();
+    return true;
+  }
+
+  private async readSession(player: Player): Promise<DuelSession | undefined> {
+    const { games, burner, wallet } = player;
+    const [pveId, arenaId, balance, pve, arena] = await Promise.all([
+      games.pve.currentId(), games.pvp.currentId(), this.provider.getBalance(burner.address),
+      this.chip.isOperator(wallet.address, this.addresses.pve) as Promise<boolean>,
+      this.chip.isOperator(wallet.address, this.addresses.arena) as Promise<boolean>,
+    ]);
+    if (this.player !== player) return;
+    if (!player.mode) {
+      const saved = localStorage.getItem(player.key + ":mode");
+      const arenaStatus = arenaId ? Number((await games.pvp.duel.getGame(arenaId)).status) : Status.None;
+      if (this.player !== player) return;
+      const showArena = arenaId && (saved === "pvp" || !pveId ||
+        arenaStatus === Status.Waiting || arenaStatus === Status.Playing);
+      this.select(player, showArena ? "pvp" : "pve");
+    }
+    const game = this.selected(player)!;
+    const id = game.mode === "pve" ? pveId : arenaId;
+    if (player.balance === undefined || balance > player.balance) player.needsTopUp = false;
+    player.balance = balance;
+    player.balanceCheckedAt = Date.now();
+    player.operator = { pve, arena };
+    this.emitWallet();
+    this.emit({ type: "session", funded: this.funded(player), hasGame: Boolean(id) });
+    if (this.funded(player) && (id || game.id)) game.warm();
+    await game.sync(id);
+    return game;
+  }
+
+  private selected(player: Player): DuelSession | undefined {
+    return player.mode ? player.games[player.mode] : undefined;
+  }
+
+  private select(player: Player, mode: Mode): void {
+    if (player.mode !== mode) {
+      player.mode = mode;
+      player.games[mode].reopen();
+      localStorage.setItem(player.key + ":mode", mode);
+    }
   }
 
   requireTopUp(): void {
-    this.needsTopUp = true;
+    if (this.player) {
+      this.player.needsTopUp = true;
+      this.emitWallet();
+    }
   }
 
-  async resume(): Promise<void> {
-    const ready = await this.readSession();
-    if (ready?.funded) await this.progress(ready.view);
+  private funded(player: Player): boolean {
+    return (player.balance ?? 0n) >= MINIMUM_BALANCE && !player.needsTopUp;
   }
 
-  private async readSession(): Promise<{ view: GameView; funded: boolean } | undefined> {
-    const [current, balance] = await Promise.all([
-      this.duel.currentGameOf(this.burner.address) as Promise<bigint>,
-      this.provider.getBalance(this.burner.address),
-    ]);
-    if (current !== this.gameId) this.selectGame(current);
-    if (this.fundingBalance === undefined || balance > this.fundingBalance) this.needsTopUp = false;
-    this.fundingBalance = balance;
-    const funded = balance >= MINIMUM_BALANCE && !this.needsTopUp;
-    this.emit({ type: "session", funded, hasGame: this.gameId !== 0n });
-    if (!this.gameId) return;
-    const { view } = await this.refresh();
-    if (funded && view.status === 1) this.decryption.warm();
-    return { view, funded };
+  private emitWallet(): void {
+    const player = this.player;
+    this.emit({
+      type: "wallet", address: player?.wallet.address ?? null, connected: !!player,
+      operator: player?.operator ?? { pve: false, arena: false },
+      chipBalance: player?.amounts.chipBalance ?? null, sessionFunded: !!player && this.funded(player),
+    });
+  }
+
+  private owner(): Player {
+    if (!this.player) throw new InterfaceError("ERR_NO_WALLET");
+    return this.player;
   }
 
   async fund(): Promise<void> {
-    const balance = await this.provider.getBalance(this.burner.address);
-    if (balance >= MINIMUM_BALANCE && (!this.needsTopUp || balance > (this.fundingBalance ?? balance))) {
-      await this.resume();
-      return;
+    const player = this.owner();
+    const balance = await this.provider.getBalance(player.burner.address);
+    if (balance < MINIMUM_BALANCE || (player.needsTopUp && balance <= (player.balance ?? balance))) {
+      await player.wallet.send("fund", { to: player.burner.address, value: toQuantity(FUND_AMOUNT) });
+      player.needsTopUp = false;
     }
-    const injected = (window as Window & { ethereum?: Eip1193Provider }).ethereum;
-    if (!injected) throw new InterfaceError("ERR_NO_WALLET");
-    const [account] = await injected.request({ method: "eth_requestAccounts" }) as string[];
-    if (!account) throw new InterfaceError("ERR_NO_WALLET");
-    await injected.request({ method: "wallet_switchEthereumChain", params: [{ chainId: toQuantity(SEPOLIA_ID) }] });
-    if (BigInt(await injected.request({ method: "eth_chainId" }) as string) !== SEPOLIA_ID) {
-      throw new InterfaceError("ERR_WALLET_CHAIN");
-    }
-    const sender = getAddress(account);
-    const payment: PendingTransaction = {
-      hash: null, sender, nonce: null, intent: "fund", unseenSince: Date.now(),
-    };
-    this.journal.record(payment);
-    try {
-      const reply = injected.request({
-        method: "eth_sendTransaction",
-        params: [{ from: sender, to: this.burner.address, value: toQuantity(FUND_AMOUNT) }],
-      });
-      payment.hash = await withDeadline(reply, UNSEEN_WAIT, new InterfaceError("ERR_TX_PENDING")) as string;
-      this.journal.record(payment);
-    } catch (error) {
-      if (definitelyRejected(error) || (error as { code?: number } | null)?.code === 4001) {
-        this.journal.discard();
-        throw error;
-      }
-      throw new InterfaceError("ERR_TX_PENDING");
-    }
-    const receipt = await this.journal.confirm(payment);
-    this.requireSuccess(receipt);
-    this.needsTopUp = false;
-    this.emit({ type: "session", funded: true, hasGame: this.gameId !== 0n });
     await this.resume();
   }
 
-  async startGame(): Promise<void> {
-    const [block, current, predecessor] = await Promise.all([
-      this.latestBlock(),
-      this.duel.currentGameOf(this.burner.address) as Promise<bigint>,
-      this.gameId === 0n ? undefined : this.duel.getGame(this.gameId),
-    ]);
-    if (current !== this.gameId || (predecessor && Number(predecessor.status) !== 2)) {
-      await this.resume();
-      return;
-    }
-    this.decryption.warm();
-    const receipt = await this.transactions.submit("startGame", [], DEAL_GAS, block);
-    this.requireSuccess(receipt);
-    const startedTopic = this.duel.interface.getEvent("GameStarted")!.topicHash;
-    const started = receipt.logs.find((log) => log.address === this.address && log.topics[0] === startedTopic);
-    if (!started) throw new InterfaceError("ERR_TX_FAILED");
-    this.selectGame(BigInt(started.topics[1]));
-    this.emit({ type: "session", funded: true, hasGame: true });
-    await this.progress((await this.applyReceipt(receipt)).view);
+  async faucet(): Promise<void> {
+    const player = this.owner();
+    await this.ownerCall(player, this.chip, "faucet", []);
+    this.updateBalance(player);
+    this.emitWallet();
   }
 
-  async move(method: "useItem" | "play", argument: number | boolean): Promise<void> {
-    if (!this.gameId) throw new InterfaceError("ERR_NO_GAME");
-    const { view, changed, block } = await this.refresh();
-    if (view.status === 3) {
-      await this.resume();
-      return;
+  async approveOperator(mode: "pve" | "arena", approved = true): Promise<void> {
+    const player = this.owner();
+    const operator = this.addresses[mode];
+    if (!approved || !await this.chip.isOperator(player.wallet.address, operator)) {
+      const block = await this.provider.getBlock("latest");
+      if (!block) throw new InterfaceError("ERR_CHAIN");
+      await this.ownerCall(player, this.chip, "setOperator", [operator, approved ? block.timestamp + OPERATOR_SECONDS : 0]);
     }
-    // A different tab may have acted while this one was showing the old desk.
-    if (!changed && view.status === 1 && view.activeSide === 0 && !view.pending) {
-      const gas = method === "play" ? PLAY_GAS : argument === DEGAUSSER ? DEAL_GAS : ITEM_GAS;
-      this.decryption.warm();
-      const receipt = await this.transactions.submit(method, [this.gameId, argument], gas, block);
-      this.requireSuccess(receipt);
-      await this.progress((await this.applyReceipt(receipt)).view);
-      return;
-    }
-    await this.progress(view);
+    await this.readSession(player);
   }
 
-  private requireSuccess(receipt: TransactionReceipt | null): asserts receipt is TransactionReceipt {
-    if (receipt?.status !== 1) throw new InterfaceError("ERR_TX_FAILED");
+  async startPve(amount: bigint, replacementId?: bigint): Promise<void> {
+    const player = this.owner();
+    const game = player.games.pve;
+    const expected = game.id;
+    const current = await game.currentId();
+    if (current !== expected || (replacementId !== undefined && replacementId !== expected) ||
+        (game.view?.status === Status.Playing && replacementId !== expected)) {
+      await this.resume("pve");
+      return;
+    }
+    await this.requireOperator(player, "pve");
+    const { handle, proof } = await game.encryptStake(amount);
+    // Recheck after proving the input. Another desk can commit a start during encryption.
+    if (await game.currentId() !== expected) {
+      await this.resume("pve");
+      return;
+    }
+    await this.enter(player, game, "startGame", [handle, proof, player.burner.address, expected]);
   }
 
-  private async progress(initial: GameView): Promise<void> {
-    let view = initial;
-    while (view.status === 1 && (view.pending !== 0 || view.activeSide === 1)) {
-      this.emit({ type: "waiting", stage: view.activeSide === 1 ? "entity" : "deck" });
-      let receipt: TransactionReceipt | null = null;
-      let reverted = false;
-      try {
-        if (view.pending !== 0) {
-          const handle = view.pendingHandle as `0x${string}`;
-          const { value, proof } = await this.decryption.publicValue(handle);
-          const latest = await this.refresh();
-          if (latest.view.pendingHandle !== handle) {
-            view = latest.view;
-            continue;
-          }
-          receipt = await this.transactions.submit("resolve", [this.gameId, Number(value), proof], DEAL_GAS, latest.block);
-        } else {
-          const latest = await this.refresh();
-          if (latest.changed) {
-            view = latest.view;
-            continue;
-          }
-          receipt = await this.transactions.submit("advanceEntity", [this.gameId], DEAL_GAS, latest.block);
-        }
-        reverted = receipt?.status !== 1;
-      } catch (error) {
-        if (!isError(error, "CALL_EXCEPTION")) throw error;
-        reverted = true;
+  async arenaEntry(intent: "enterQueue" | "createPrivate" | "joinPrivate", input: number | bigint): Promise<void> {
+    const player = this.owner();
+    const game = player.games.pvp;
+    const current = await game.currentId();
+    const view = current ? toView(await game.duel.getGame(current)) : undefined;
+    if (view?.status === Status.Waiting || view?.status === Status.Playing) {
+      await this.resume("pvp");
+      return;
+    }
+    if (intent === "joinPrivate") {
+      const invite = toView(await game.duel.getGame(input));
+      if (!invite.privateGame || invite.status !== Status.Waiting || invite.owner[0] === player.wallet.address) {
+        throw new InterfaceError("ERR_NO_GAME");
       }
-      const next = receipt?.status === 1 ? await this.applyReceipt(receipt) : await this.refresh();
-      if (reverted && !next.changed && next.view.status === 1) throw new InterfaceError("ERR_TX_FAILED");
-      view = next.view;
     }
-    if (view.status === 3) await this.resume();
+    await this.requireOperator(player, "arena");
+    await this.enter(player, game, intent, [input, player.burner.address],
+      intent === "joinPrivate" ? BigInt(input) : undefined);
   }
 
-  private selectGame(gameId: bigint): void {
-    this.gameId = gameId;
-    this.snapshotVersion++;
-    this.lastBlock = undefined;
-    this.shown = undefined;
-    this.decryption.reset();
+  private async enter(player: Player, game: DuelSession, intent: OwnerIntent, args: unknown[], id?: bigint) {
+    let receipt: TransactionReceipt;
+    try {
+      receipt = await this.ownerCall(player, game.duel, intent, args, {
+        contract: game.address, id: (id ?? game.id).toString(),
+      });
+    } catch (error) {
+      if (!(error instanceof InterfaceError) || error.message !== "ERR_TX_FAILED") throw error;
+      const current = await game.currentId();
+      if (!current || current === game.id) throw error;
+      await this.resume(game.mode);
+      return;
+    }
+    if (this.player !== player) return;
+    this.select(player, game.mode);
+    await game.afterEntry(receipt, id);
+    this.updateBalance(player);
+    if (this.funded(player)) await game.progress();
   }
 
-  private async latestBlock(): Promise<Block> {
+  async cancelQueue(id: bigint): Promise<void> {
+    const player = this.owner();
+    const game = player.games.pvp;
+    if (!id || id !== game.id) return;
+    const view = await game.sync(await game.currentId());
+    if (game.id !== id || view?.status !== Status.Waiting) {
+      if (this.funded(player)) await game.progress();
+      return;
+    }
+    let receipt: TransactionReceipt;
+    try {
+      receipt = await this.ownerCall(player, game.duel, "cancelQueue", [id], { contract: game.address, id: id.toString() });
+    } catch (error) {
+      if (!(error instanceof InterfaceError) || error.message !== "ERR_TX_FAILED") throw error;
+      if ((await game.sync(await game.currentId()))?.status === Status.Waiting) throw error;
+      if (this.funded(player)) await game.progress();
+      return;
+    }
+    await game.applyReceipt(receipt);
+    this.updateBalance(player);
+  }
+
+  async claimTimeout(gameId: bigint): Promise<void> {
+    const game = this.owner().games.pvp;
+    await game.claimTimeout(gameId);
+  }
+
+  async move(method: "play" | "useItem", argument: number | boolean): Promise<void> {
+    const player = this.owner();
+    const game = this.selected(player);
+    if (!game) throw new InterfaceError("ERR_NO_GAME");
+    await game.move(method, argument);
+    if (game.view?.status === Status.Abandoned && game.mode === "pve") await this.resume("pve");
+  }
+
+  private async requireOperator(player: Player, mode: "pve" | "arena"): Promise<void> {
+    if (!await this.chip.isOperator(player.wallet.address, this.addresses[mode])) {
+      await this.readSession(player);
+      throw new InterfaceError("ERR_OPERATOR");
+    }
+  }
+
+  private ownerCall(
+    player: Player, contract: Contract, intent: OwnerIntent, args: unknown[], game?: PendingTransaction["game"],
+  ) {
+    if (this.player !== player) throw new InterfaceError("ERR_NO_WALLET");
+    return player.wallet.send(intent, {
+      to: String(contract.target), data: contract.interface.encodeFunctionData(intent, args),
+      ...(game ? { gas: toQuantity(DEAL_GAS) } : {}),
+    }, game);
+  }
+
+  private updateBalance(player: Player): void {
+    if (player.amounts.authorized) void this.refreshBalance(player, false).catch(() => {});
+  }
+
+  async revealBalance(): Promise<void> {
+    const player = this.owner();
+    await this.refreshBalance(player, true);
+    const game = this.selected(player);
+    if (game?.view) await this.revealGame(game, game.view, true);
+  }
+
+  private async refreshBalance(player: Player, authorize: boolean): Promise<void> {
+    try {
+      await player.amounts.revealBalance(authorize);
+    } catch (error) {
+      if (this.player === player) this.sealGameAmounts(player);
+      throw error;
+    } finally {
+      if (this.player === player) {
+        this.emitWallet();
+        this.scheduleExpiry(player);
+      }
+    }
+  }
+
+  private scheduleExpiry(player: Player): void {
+    clearTimeout(player.expiryTimer);
+    const expires = player.amounts.expiresAt;
+    if (expires === undefined) return;
+    player.expiryTimer = setTimeout(() => {
+      if (this.player !== player) return;
+      this.emitWallet();
+      this.sealGameAmounts(player);
+    }, Math.max(0, expires - Date.now()));
+  }
+
+  private sealGameAmounts(player: Player): void {
+    const game = this.selected(player);
+    const view = game?.view;
+    if (!game || !view) return;
+    const identity = { mode: game.mode, gameId: game.id.toString() };
+    if (game.mode === "pve") this.emit({ type: "stake", ...identity, amount: null });
+    if (view.status === Status.Finished) {
+      const won = view.owner[view.winner] === player.wallet.address;
+      this.emit({ type: "payout", ...identity, won, amount: null });
+    }
+  }
+
+  private async revealGame(game: DuelSession, view: GameView, explicit = false): Promise<void> {
+    const player = this.player;
+    if (!player || this.selected(player) !== game) return;
+    const id = game.id;
+    const finished = view.status === Status.Finished;
+    if (finished && !explicit) {
+      const won = view.owner[view.winner] === player.wallet.address;
+      this.emit({ type: "payout", gameId: id.toString(), mode: game.mode, won, amount: null });
+    }
+    const isCurrent = () => this.player === player && this.selected(player) === game && game.id === id;
+    try {
+      const messages = await player.amounts.revealGame(game, view);
+      if (!isCurrent() || !player.amounts.authorized) return;
+      for (const message of messages) this.emit(message);
+      if (finished && !explicit) this.updateBalance(player);
+    } catch (error) {
+      if (isCurrent()) {
+        this.emitWallet();
+        this.sealGameAmounts(player);
+      }
+      throw error;
+    }
+  }
+
+  async loadLeaderboard(offset: number, limit: number, mode: Mode = "pvp"): Promise<void> {
+    await this.configure();
     const block = await this.provider.getBlock("latest");
-    if (!block?.hash) throw new InterfaceError("ERR_CHAIN");
-    return block;
+    if (!block) throw new InterfaceError("ERR_CHAIN");
+    const player = this.player;
+    const page = await leaderboardPage(this.leaderboard, block.number, player?.wallet.address, offset, limit, mode);
+    if (this.player !== player) throw new InterfaceError("ERR_WALLET_CHANGED");
+    this.emit({ type: "leaderboard", mode, ...page });
   }
-
-  private async isCanonical(number: number, header: Block | Promise<Block | null>): Promise<boolean> {
-    const cursor = this.lastBlock;
-    if (!cursor) return true;
-    if (number < cursor.number) return false;
-    if (number > cursor.number + 1) return (await this.provider.getBlock(cursor.number))?.hash === cursor.hash;
-    const block = await header;
-    return (number === cursor.number ? block?.hash : block?.parentHash) === cursor.hash;
-  }
-
-  private async readView(blockTag: number): Promise<GameView> {
-    return toView(await this.duel.getGame(this.gameId, { blockTag }));
-  }
-
-  private async refresh(): Promise<{ view: GameView; changed: boolean; block: Block }> {
-    const block = await this.latestBlock();
-    // A matching block hash also rules out a write from another tab.
-    if (this.shown && block.hash === this.lastBlock?.hash) return { view: this.shown, changed: false, block };
-    const [view, canonical] = await Promise.all([this.readView(block.number), this.isCanonical(block.number, block)]);
-    const changed = !canonical || !sameView(this.shown, view);
-    if (!canonical) this.transactions.invalidateNonce();
-    if (changed) await this.emitSnapshot(view, block.number);
-    this.lastBlock = block;
-    return { view, changed, block };
-  }
-
-  private async applyReceipt(receipt: TransactionReceipt): Promise<{ view: GameView; changed: boolean }> {
-    const number = receipt.blockNumber;
-    const header = this.provider.getBlock(number, true);
-    const [block, view, parent, canonical] = await Promise.all([
-      header,
-      this.readView(number),
-      this.shown && this.lastBlock?.number !== number - 1 ? this.readView(number - 1) : this.shown,
-      this.isCanonical(number, header),
-    ]);
-    if (block?.hash !== receipt.blockHash) {
-      this.transactions.invalidateNonce();
-      return this.refresh();
-    }
-    if (!canonical) this.transactions.invalidateNonce();
-    const gameTopic = toBeHex(this.gameId, 32);
-    const startSelector = this.duel.interface.getFunction("startGame")!.selector;
-    // All state-changing entry points require a direct caller. A second write in this
-    // block could otherwise mix the receipt's events with a later game snapshot.
-    const otherWrite = block.prefetchedTransactions.some((transaction) =>
-      transaction.hash !== receipt.hash && transaction.to === this.address &&
-      (transaction.data.slice(10, 74) === gameTopic.slice(2) ||
-        (transaction.from === this.burner.address && transaction.data === startSelector)));
-    const logs = receipt.logs.filter((log) => log.address === this.address && log.topics[1] === gameTopic);
-    const changed = !canonical || !sameView(this.shown, view);
-    if (canonical && sameView(this.shown, parent) && !otherWrite && logs.length > 0 &&
-        !(view.status === 2 && logs.some((log) =>
-          log.topics[0] === this.duel.interface.getEvent("TapeEjected")!.topicHash))) {
-      try {
-        const events = await this.history.decode(logs);
-        const knowledge = await this.readTapes(view, number);
-        this.emit({ type: "state", gameId: this.gameId.toString(), view, events, knowledge, spent: null });
-        this.shown = view;
-        this.lastBlock = block;
-        return { view, changed };
-      } catch {
-        // The confirmed state remains usable if an animation cannot be decoded.
-      }
-    }
-    await this.emitSnapshot(view, number);
-    this.lastBlock = block;
-    return { view, changed };
-  }
-
-  private async emitSnapshot(view: GameView, block: number): Promise<void> {
-    this.shown = view;
-    const gameId = this.gameId.toString();
-    this.emit({ type: "state", gameId, view, events: [], knowledge: [], spent: [] });
-    this.restoreLabels(this.gameId, view, block, ++this.snapshotVersion);
-    if (view.status === 1) {
-      try {
-        const knowledge = await this.readTapes(view, block);
-        if (knowledge.length) this.emit({ type: "knowledge", gameId, round: view.roundNumber, knowledge });
-      } catch (error) {
-        this.lastBlock = undefined;
-        this.shown = undefined;
-        throw error;
-      }
-    }
-  }
-
-  private restoreLabels(gameId: bigint, view: GameView, block: number, version: number): void {
-    const round = view.roundNumber;
-    const isCurrent = () => this.snapshotVersion === version && this.shown?.roundNumber === round;
-    // Snapshot history must never hold the action lock or share its worker.
-    this.restoring = this.restoring.then(async () => {
-      if (!isCurrent()) return;
-      const identity = { gameId: gameId.toString(), round };
-      if (view.head) {
-        try {
-          const spent = await this.history.spent(gameId, view, block, this.restoration);
-          if (isCurrent()) this.emit({ type: "spent", ...identity, spent });
-        } catch {
-          // Spent labels are optional when historical RPC or the relayer is down.
-        }
-      }
-      if (view.status === 2 && isCurrent()) {
-        const knowledge = await this.readTapes(view, block, this.restoration, gameId);
-        if (knowledge.length && isCurrent()) this.emit({ type: "knowledge", ...identity, knowledge });
-      }
-    }).catch(() => { /* The publicly confirmed verdict remains usable. */ });
-  }
-
-  private async readTapes(
-    view: GameView, blockTag: number, decryption = this.decryption, gameId = this.gameId,
-  ): Promise<TapeKnowledge[]> {
-    const positionIsKnown = (position: number) => (view.knownMask[0] & (1 << position)) !== 0;
-    const hasOverwrite = (position: number) => (view.overwriteUsed & (1 << position)) !== 0;
-    const positions = Array.from({ length: view.tapeCount }, (_, position) => position)
-      .slice(view.head).filter(positionIsKnown);
-    if (positions.length === 0) return [];
-
-    const [contaminated, overwritten] = await this.duel.tapeHandles(gameId, { blockTag }) as [
-      `0x${string}`[], `0x${string}`[],
-    ];
-    const acl = new Contract(await decryption.aclAddress(), [
-      "function persistAllowed(bytes32 handle, address account) view returns (bool)",
-    ], this.provider);
-
-    const handlePairs = await Promise.all(positions.map(async (position) => {
-      const wasWritten = hasOverwrite(position);
-      const overwriteHandle = overwritten[position];
-      const canReadOverwrite = wasWritten && overwriteHandle !== ZeroHash &&
-        await acl.persistAllowed(overwriteHandle, this.burner.address, { blockTag });
-      return {
-        position,
-        wasWritten,
-        kindHandle: wasWritten ? undefined : contaminated[position],
-        overwriteHandle: canReadOverwrite ? overwriteHandle : undefined,
-      };
-    }));
-    const handles = handlePairs.flatMap(({ kindHandle, overwriteHandle }) =>
-      [kindHandle, overwriteHandle].filter((handle) => handle !== undefined));
-    const values = await decryption.privateValues(handles);
-    return handlePairs.map(({ position, wasWritten, kindHandle, overwriteHandle }) => ({
-      position,
-      contaminated: wasWritten || (kindHandle !== undefined && values.get(kindHandle) === true),
-      overwritten: overwriteHandle ? values.get(overwriteHandle)! : null,
-    }));
-  }
-}
-
-function sameView(left?: GameView, right?: GameView): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
 }
