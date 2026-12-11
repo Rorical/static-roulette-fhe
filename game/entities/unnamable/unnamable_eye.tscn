@@ -1,0 +1,18 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://entities/unnamable/unnamable_eye.gd" id="1_script"]
+[ext_resource type="Shader" path="res://entities/unnamable/eye.gdshader" id="2_shader"]
+
+[sub_resource type="SphereMesh" id="eyeball_mesh"]
+radius = 1.0
+height = 2.0
+radial_segments = 32
+rings = 16
+
+[sub_resource type="ShaderMaterial" id="eye_material"]
+shader = ExtResource("2_shader")
+
+[node name="UnnamableEye" type="MeshInstance3D"]
+mesh = SubResource("eyeball_mesh")
+surface_material_override/0 = SubResource("eye_material")
+script = ExtResource("1_script")

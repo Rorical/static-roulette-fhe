@@ -1,0 +1,106 @@
+msgid ""
+msgstr ""
+"Language: zh_CN\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "GAME_TITLE"
+msgstr "异常频段"
+
+msgid "START"
+msgstr "开始监听"
+
+msgid "REMATCH"
+msgstr "再来一局"
+
+msgid "WIN"
+msgstr "你撑到了最后"
+
+msgid "LOSS"
+msgstr "你崩溃了"
+
+msgid "WAIT_ENTITY"
+msgstr "实体正在思考…"
+
+msgid "WAIT_FUND"
+msgstr "等待钱包确认…"
+
+msgid "WAIT_DECK"
+msgstr "卡座正在同步…"
+
+msgid "FUND"
+msgstr "连接钱包并充值 0.01 Sepolia ETH"
+
+msgid "FUND_KEY"
+msgstr "会话私钥保存在此浏览器中。"
+
+msgid "RETRY"
+msgstr "重试"
+
+msgid "ERR_CONFIG"
+msgstr "尚未配置 Sepolia 连接"
+
+msgid "ERR_RPC_CHAIN"
+msgstr "配置的 RPC 并非 Sepolia"
+
+msgid "ERR_NO_CONTRACT"
+msgstr "配置的地址上没有合约"
+
+msgid "ERR_NO_WALLET"
+msgstr "请先安装浏览器钱包"
+
+msgid "ERR_WALLET_CHAIN"
+msgstr "请将钱包切换到 Sepolia"
+
+msgid "ERR_NO_GAME"
+msgstr "请先开始对局"
+
+msgid "ERR_FUNDS"
+msgstr "会话钱包余额不足"
+
+msgid "ERR_WALLET_CANCELLED"
+msgstr "已取消钱包操作"
+
+msgid "ERR_TX_PENDING"
+msgstr "交易尚未确认"
+
+msgid "ERR_TX_FAILED"
+msgstr "交易失败"
+
+msgid "ERR_RELAYER"
+msgstr "解密信号中断"
+
+msgid "ERR_CHAIN"
+msgstr "链上通信中断"
+
+msgid "ITEM_OSCILLOSCOPE"
+msgstr "示波器"
+
+msgid "ITEM_MONITOR_LOG"
+msgstr "监听日志"
+
+msgid "ITEM_DEGAUSSER"
+msgstr "强力消磁器"
+
+msgid "ITEM_OVERWRITE_HEAD"
+msgstr "覆写磁头"
+
+msgid "ITEM_JAMMER"
+msgstr "信号干扰器"
+
+msgid "ITEM_GRAPPLE_HOOK"
+msgstr "抓钩"
+
+msgid "ITEM_AMP_KNOB"
+msgstr "功放旋钮"
+
+msgid "ITEM_EARPLUGS"
+msgstr "抗噪耳塞"
+
+msgid "SPEAKER"
+msgstr "扩音器"
+
+msgid "HEADPHONES"
+msgstr "监听耳机"
+
+msgid "ERR_BROWSER"
+msgstr "请在安全浏览器页面中打开游戏。"

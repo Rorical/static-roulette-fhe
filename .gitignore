@@ -1,0 +1,38 @@
+# Contract build, test, and deployment output
+/fhevmTemp/
+/.coverage_artifacts/
+/.coverage_cache/
+/.coverage_contracts/
+/artifacts/
+/build/
+/cache/
+/coverage/
+/coverage.json
+/deployments/
+/dist/
+/tmp/
+/types/
+node_modules/
+
+# Godot and web output
+/game/.godot/
+/game/build/
+/game/export/
+/game/export_credentials.cfg
+/web/public/game/
+/web/dist/
+
+# Environment and local state
+.env
+.env.*
+!.env.example
+*.env
+*.log
+.DS_Store
+.vscode/
+.pnp.*
+pnpm-lock.yaml
+yarn.lock
+
+# Working material
+/.plans/

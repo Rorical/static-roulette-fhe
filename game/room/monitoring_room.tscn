@@ -1,0 +1,198 @@
+[gd_scene load_steps=15 format=3]
+
+[ext_resource type="PackedScene" path="res://entities/unnamable/unnamable.tscn" id="1_entity"]
+[ext_resource type="Shader" path="res://rendering/vhs.gdshader" id="3_vhs"]
+[ext_resource type="PackedScene" path="res://desk/desk.tscn" id="4_desk"]
+[ext_resource type="Script" path="res://room/duel_director.gd" id="5_director"]
+[ext_resource type="Script" path="res://desk/hover_tag.gd" id="6_hover_tag"]
+[ext_resource type="Script" path="res://room/duel_sounds.gd" id="7_sounds"]
+[ext_resource type="PackedScene" path="res://models/room.glb" id="8_room"]
+[ext_resource type="Script" path="res://room/seat_camera.gd" id="9_camera"]
+[ext_resource type="Script" path="res://room/warning_beacon.gd" id="10_beacon"]
+[ext_resource type="Script" path="res://rendering/vhs_filter.gd" id="11_vhs_filter"]
+
+[sub_resource type="Environment" id="environment"]
+background_mode = 1
+background_color = Color(0, 0, 0, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.3, 0.34, 0.42, 1)
+ambient_light_energy = 0.25
+fog_enabled = true
+fog_light_color = Color(0.05, 0.055, 0.065, 1)
+fog_density = 0.06
+glow_enabled = true
+glow_intensity = 0.6
+glow_bloom = 0.05
+glow_hdr_threshold = 1.0
+
+[sub_resource type="StyleBoxFlat" id="tag_style"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+bg_color = Color(1, 0.56, 0.13, 1)
+
+[sub_resource type="ShaderMaterial" id="vhs_material"]
+shader = ExtResource("3_vhs")
+
+[node name="MonitoringRoom" type="Node"]
+
+[node name="World" type="SubViewportContainer" parent="."]
+texture_filter = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+stretch = true
+stretch_shrink = 2
+
+[node name="Viewport" type="SubViewport" parent="World"]
+handle_input_locally = false
+physics_object_picking = true
+size = Vector2i(640, 360)
+render_target_update_mode = 4
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="World/Viewport"]
+environment = SubResource("environment")
+
+[node name="Camera" type="Camera3D" parent="World/Viewport"]
+transform = Transform3D(1, 0, 0, 0, 0.9695, 0.2452, 0, -0.2452, 0.9695, 0, 0.55, 1.2)
+keep_aspect = 0
+fov = 88.0
+near = 0.03
+script = ExtResource("9_camera")
+
+[node name="Unnamable" parent="World/Viewport" node_paths=PackedStringArray("look_target", "grip_points") instance=ExtResource("1_entity")]
+transform = Transform3D(0.42, 0, 0, 0, 0.42, 0, 0, 0, 0.42, 0, 0.6, -1.55)
+look_target = NodePath("../Camera")
+grip_points = [NodePath("../Desk/EntityGripLeft"), NodePath("../Desk/EntityGripRight")]
+
+[node name="Desk" parent="World/Viewport" instance=ExtResource("4_desk")]
+
+[node name="Room" parent="World/Viewport" instance=ExtResource("8_room")]
+
+[node name="WarningBeacon" type="Node3D" parent="World/Viewport" node_paths=PackedStringArray("pivot", "bulb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 1.52, -2.88)
+script = ExtResource("10_beacon")
+pivot = NodePath("../Room/Beacon/BeaconPivot")
+bulb = NodePath("../Room/Beacon/BeaconPivot/BeaconBulb")
+
+[node name="Lights" type="Node3D" parent="World/Viewport/WarningBeacon"]
+
+[node name="Sweep" type="SpotLight3D" parent="World/Viewport/WarningBeacon/Lights"]
+transform = Transform3D(-1, 0, 0, 0, 0.9781, 0.2079, 0, 0.2079, -0.9781, 0, 0, 0)
+light_color = Color(1, 0.08, 0.04, 1)
+light_energy = 8.0
+spot_range = 7.0
+spot_angle = 20.0
+
+[node name="WallFlash" type="SpotLight3D" parent="World/Viewport/WarningBeacon/Lights"]
+light_color = Color(1, 0.08, 0.04, 1)
+light_energy = 3.0
+spot_range = 2.0
+spot_angle = 40.0
+
+[node name="Wash" type="OmniLight3D" parent="World/Viewport/WarningBeacon/Lights"]
+light_color = Color(1, 0.1, 0.05, 1)
+light_energy = 0.5
+omni_range = 4.0
+
+[node name="EntityRim" type="SpotLight3D" parent="World/Viewport"]
+transform = Transform3D(-0.5603, -0.2843, 0.778, 0, 0.9393, 0.3432, -0.8283, 0.1923, -0.5263, 1.7, 1.4, -2.7)
+light_color = Color(0.55, 0.75, 0.8, 1)
+light_energy = 2.5
+spot_range = 4.0
+spot_angle = 25.0
+
+[node name="CorridorLight" type="OmniLight3D" parent="World/Viewport"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.05, 0.8, -2.7)
+light_color = Color(0.55, 0.7, 0.75, 1)
+light_energy = 0.6
+omni_range = 2.5
+
+[node name="RackGlow" type="OmniLight3D" parent="World/Viewport"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.2, 0.4, -0.9)
+light_color = Color(1, 0.6, 0.25, 1)
+light_energy = 0.35
+omni_range = 1.6
+
+[node name="MachineGlow" type="OmniLight3D" parent="World/Viewport"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.2, 0.3, -1.25)
+light_color = Color(0.8, 0.7, 0.5, 1)
+light_energy = 0.25
+omni_range = 1.4
+
+[node name="Instruments" type="CanvasLayer" parent="."]
+
+[node name="HoverTag" type="Label" parent="Instruments" node_paths=PackedStringArray("desk", "camera")]
+visible = false
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.06, 0.04, 0.02, 1)
+theme_override_font_sizes/font_size = 24
+theme_override_styles/normal = SubResource("tag_style")
+script = ExtResource("6_hover_tag")
+desk = NodePath("../../World/Viewport/Desk")
+camera = NodePath("../../World/Viewport/Camera")
+
+[node name="HurtFlash" type="ColorRect" parent="Instruments"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.8, 0.05, 0.02, 0)
+
+[node name="ResultPanel" type="CenterContainer" parent="Instruments"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Layout" type="VBoxContainer" parent="Instruments/ResultPanel"]
+layout_mode = 2
+theme_override_constants/separation = 24
+
+[node name="ResultLabel" type="Label" parent="Instruments/ResultPanel/Layout"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 60
+horizontal_alignment = 1
+
+[node name="RematchButton" type="Button" parent="Instruments/ResultPanel/Layout"]
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_font_sizes/font_size = 24
+text = "REMATCH"
+
+[node name="Tape" type="CanvasLayer" parent="."]
+layer = 2
+
+[node name="VhsFilter" type="ColorRect" parent="Tape"]
+material = SubResource("vhs_material")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("11_vhs_filter")
+
+[node name="DuelSounds" type="Node" parent="."]
+script = ExtResource("7_sounds")
+
+[node name="DuelDirector" type="Node" parent="." node_paths=PackedStringArray("desk", "sounds", "camera", "entity", "beacon", "vhs_filter", "result_panel", "result_label", "rematch_button", "hurt_flash")]
+script = ExtResource("5_director")
+desk = NodePath("../World/Viewport/Desk")
+sounds = NodePath("../DuelSounds")
+camera = NodePath("../World/Viewport/Camera")
+entity = NodePath("../World/Viewport/Unnamable")
+beacon = NodePath("../World/Viewport/WarningBeacon")
+vhs_filter = NodePath("../Tape/VhsFilter")
+result_panel = NodePath("../Instruments/ResultPanel")
+result_label = NodePath("../Instruments/ResultPanel/Layout/ResultLabel")
+rematch_button = NodePath("../Instruments/ResultPanel/Layout/RematchButton")
+hurt_flash = NodePath("../Instruments/HurtFlash")

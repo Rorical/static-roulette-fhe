@@ -1,0 +1,18 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://desk/tape_rack.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://models/tape_deck.glb" id="2_deck"]
+[ext_resource type="PackedScene" path="res://models/tape_tray.glb" id="3_tray"]
+
+[node name="TapeRack" type="Node3D"]
+script = ExtResource("1_script")
+
+[node name="Deck" parent="." instance=ExtResource("2_deck")]
+
+[node name="QueueTray" parent="." instance=ExtResource("3_tray")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.57, 0, 0.08)
+
+[node name="SpentTray" parent="." instance=ExtResource("3_tray")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.57, 0, -0.17)
+
+[node name="Cassettes" type="Node3D" parent="."]

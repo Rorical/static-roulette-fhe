@@ -1,0 +1,75 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://desk/desk.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://desk/tape_rack.tscn" id="2_rack"]
+[ext_resource type="Script" path="res://desk/item_tray.gd" id="3_tray"]
+[ext_resource type="PackedScene" path="res://desk/sanity_meter.tscn" id="4_meter"]
+[ext_resource type="PackedScene" path="res://desk/speaker_prop.tscn" id="5_speaker"]
+[ext_resource type="PackedScene" path="res://desk/headphones_prop.tscn" id="6_headphones"]
+[ext_resource type="PackedScene" path="res://models/desk.glb" id="7_desk_model"]
+[ext_resource type="PackedScene" path="res://models/desk_lamp.glb" id="8_lamp"]
+
+[node name="Desk" type="Node3D"]
+script = ExtResource("1_script")
+
+[node name="DeskModel" parent="." instance=ExtResource("7_desk_model")]
+
+[node name="Lamp" parent="." instance=ExtResource("8_lamp")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1, 0, -0.66)
+
+[node name="LampLight" type="SpotLight3D" parent="."]
+light_color = Color(1, 0.84, 0.62, 1)
+light_energy = 3.2
+shadow_enabled = true
+spot_range = 3.0
+spot_attenuation = 0.6
+spot_angle = 66.0
+spot_angle_attenuation = 0.8
+
+[node name="LampSpill" type="SpotLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.9112, -0.412, 0, 0.412, 0.9112, 0, 0.03, -0.4)
+light_color = Color(1, 0.84, 0.62, 1)
+light_energy = 1.4
+shadow_enabled = true
+spot_range = 4.0
+spot_attenuation = 0.5
+spot_angle = 50.0
+spot_angle_attenuation = 1.2
+
+[node name="TapeRack" parent="." instance=ExtResource("2_rack")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.05, 0, 0)
+
+[node name="PlayerTray" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.45)
+script = ExtResource("3_tray")
+
+[node name="EntityTray" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, -0.47)
+script = ExtResource("3_tray")
+
+[node name="PlayerMeter" parent="." instance=ExtResource("4_meter")]
+transform = Transform3D(0.848, -0.1638, 0.504, 0, 0.9511, 0.309, -0.5299, -0.2621, 0.8065, -0.74, 0, 0.27)
+
+[node name="EntityMeter" parent="." instance=ExtResource("4_meter")]
+transform = Transform3D(0.8988, 0.1355, -0.4169, 0, 0.9511, 0.309, 0.4384, -0.2777, 0.8548, 0.8, 0, -0.42)
+
+[node name="Speaker" parent="." instance=ExtResource("5_speaker")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.6, 0, -0.08)
+
+[node name="PlayerHeadphones" parent="." instance=ExtResource("6_headphones")]
+transform = Transform3D(0.9063, 0, -0.4226, 0, 1, 0, 0.4226, 0, 0.9063, 0.74, 0, 0.25)
+
+[node name="EntityHeadphones" parent="." instance=ExtResource("6_headphones")]
+transform = Transform3D(-0.9397, 0, 0.342, 0, 1, 0, -0.342, 0, -0.9397, -0.8, 0, -0.45)
+
+[node name="EntityGripLeft" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.62, 0, -0.8)
+
+[node name="EntityGripRight" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.6, 0, -0.8)
+
+[node name="PlayerSeat" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.55, 1.2)
+
+[node name="EntitySeat" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, -1.55)

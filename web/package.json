@@ -1,0 +1,19 @@
+{
+  "name": "static-roulette-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "export:game": "mkdir -p public/game && godot --headless --path ../game --export-release Web ../web/public/game/static-roulette.html && rm -f public/game/static-roulette.html"
+  },
+  "dependencies": {
+    "@zama-fhe/relayer-sdk": "0.4.5",
+    "ethers": "^6.16.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^7.3.1"
+  }
+}

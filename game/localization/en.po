@@ -1,0 +1,106 @@
+msgid ""
+msgstr ""
+"Language: en\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "GAME_TITLE"
+msgstr "Static Roulette"
+
+msgid "START"
+msgstr "Begin listening"
+
+msgid "REMATCH"
+msgstr "Listen again"
+
+msgid "WIN"
+msgstr "You made it through."
+
+msgid "LOSS"
+msgstr "You broke."
+
+msgid "WAIT_ENTITY"
+msgstr "It's thinking…"
+
+msgid "WAIT_FUND"
+msgstr "Waiting for your wallet…"
+
+msgid "WAIT_DECK"
+msgstr "Deck syncing…"
+
+msgid "FUND"
+msgstr "Fund session · 0.01 Sepolia ETH"
+
+msgid "FUND_KEY"
+msgstr "This browser keeps the session key."
+
+msgid "RETRY"
+msgstr "Retry"
+
+msgid "ERR_CONFIG"
+msgstr "Sepolia connection is missing."
+
+msgid "ERR_RPC_CHAIN"
+msgstr "The configured RPC is on the wrong chain."
+
+msgid "ERR_NO_CONTRACT"
+msgstr "No contract at the configured address."
+
+msgid "ERR_NO_WALLET"
+msgstr "Install a browser wallet first."
+
+msgid "ERR_WALLET_CHAIN"
+msgstr "Switch your wallet to Sepolia."
+
+msgid "ERR_NO_GAME"
+msgstr "Start a session first."
+
+msgid "ERR_FUNDS"
+msgstr "The session wallet is low on funds."
+
+msgid "ERR_WALLET_CANCELLED"
+msgstr "Wallet request cancelled."
+
+msgid "ERR_TX_PENDING"
+msgstr "Dispatch unconfirmed."
+
+msgid "ERR_TX_FAILED"
+msgstr "The dispatch failed."
+
+msgid "ERR_RELAYER"
+msgstr "The signal went quiet."
+
+msgid "ERR_CHAIN"
+msgstr "Connection lost."
+
+msgid "ITEM_OSCILLOSCOPE"
+msgstr "Oscilloscope"
+
+msgid "ITEM_MONITOR_LOG"
+msgstr "Listening log"
+
+msgid "ITEM_DEGAUSSER"
+msgstr "Degausser"
+
+msgid "ITEM_OVERWRITE_HEAD"
+msgstr "Overwrite head"
+
+msgid "ITEM_JAMMER"
+msgstr "Signal jammer"
+
+msgid "ITEM_GRAPPLE_HOOK"
+msgstr "Grappling hook"
+
+msgid "ITEM_AMP_KNOB"
+msgstr "Amp dial"
+
+msgid "ITEM_EARPLUGS"
+msgstr "Earplugs"
+
+msgid "SPEAKER"
+msgstr "Loudspeaker"
+
+msgid "HEADPHONES"
+msgstr "Monitoring headphones"
+
+msgid "ERR_BROWSER"
+msgstr "Open the game in a secure browser tab."

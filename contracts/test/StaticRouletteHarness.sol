@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {FHE, ebool} from "@fhevm/solidity/lib/FHE.sol";
+import {StaticRoulette} from "../StaticRoulette.sol";
+
+/// @title Static Roulette fixture
+/// @author Static Roulette contributors
+/// @notice Loads controlled states for the mock coprocessor tests.
+/// @dev The deploy script deploys StaticRoulette directly.
+contract StaticRouletteHarness is StaticRoulette {
+    struct Position {
+        bool[] tapes;
+        Item[][2] items;
+        uint8 activeSide;
+        uint8[2] sanity;
+        uint8[2] knownMask;
+        bool[2] jammed;
+        bool amplified;
+        bool overloaded;
+    }
+
+    /// @notice Install a game position with uniquely encrypted tapes.
+    /// @param position The position to install.
+    function configure(Position calldata position) external {
+        Game storage game = _fixture();
+        GameView storage state = game.state;
+        state.roundNumber = 1;
+        state.activeSide = position.activeSide;
+        state.sanity = position.sanity;
+        state.knownMask = position.knownMask;
+        state.jammed = position.jammed;
+        state.amplified = position.amplified;
+        state.overloaded = position.overloaded;
+        state.tapeCount = uint8(position.tapes.length);
+        for (uint8 side; side < 2; ++side) {
+            for (uint256 index; index < position.items[side].length; ++index) {
+                state.items[side].push(position.items[side][index]);
+            }
+        }
+        for (uint8 index; index < state.tapeCount; ++index) {
+            // Unique ciphertexts keep permission fixtures representative of actual deals.
+            ebool clean = FHE.lt(FHE.randEuint8(), 0);
+            if (position.tapes[index]) ++state.contaminatedCount;
+            ebool contaminated = FHE.allowThis(position.tapes[index] ? FHE.not(clean) : clean);
+            game.tapes[index].contaminated = contaminated;
+            if ((state.knownMask[0] & _bit(index)) != 0) FHE.allow(contaminated, state.player);
+        }
+    }
+
+    /// @notice Exercise the production round sampler at the maximum tape count.
+    function dealEight() external {
+        Game storage game = _fixture();
+        game.state.sanity = [MAX_SANITY, MAX_SANITY];
+        _loadRound(_gameCount, game, 8);
+    }
+
+    function _fixture() private returns (Game storage game) {
+        uint256 gameId = ++_gameCount;
+        currentGameOf[msg.sender] = gameId;
+        game = _games[gameId];
+        game.state.player = msg.sender;
+        game.state.status = Status.PLAYING;
+        game.state.winner = NO_WINNER;
+    }
+}

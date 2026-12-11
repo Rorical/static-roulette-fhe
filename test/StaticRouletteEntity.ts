@@ -1,0 +1,241 @@
+import { appendFileSync, writeFileSync } from "node:fs";
+import { expect } from "chai";
+import type { TransactionReceipt } from "ethers";
+import { fhevm } from "hardhat";
+
+import { confirmed, decryptOutcome, Item } from "./duel-client";
+import { configure, deployHarness, expectDenied, play, resolve, setFixtureRolls } from "./duel-fixture";
+
+describe("StaticRoulette entity", function () {
+  before(function () {
+    if (!fhevm.isMock) this.skip();
+  });
+
+  it("uses public priorities in order and gives neither signer private read access", async function () {
+    const { roulette, player, outsider } = await deployHarness();
+    const id = await configure(roulette, [true, false, false, true], {
+      activeSide: 1,
+      items: [
+        [Item.Amp, Item.Overwrite, Item.Amp],
+        [Item.Oscilloscope, Item.Monitor, Item.Jammer, Item.Grapple, Item.Earplugs],
+      ],
+      sanity: [5, 4],
+    });
+    const receipt = await confirmed(roulette.connect(outsider).advanceEntity(id));
+    const uses = receipt.logs.flatMap((log) => {
+      const event = roulette.interface.parseLog(log);
+      return event?.name === "ItemUsed" ? [Number(event.args.item)] : [];
+    });
+    expect(uses).to.deep.equal([Item.Earplugs, Item.Grapple, Item.Jammer, Item.Monitor, Item.Oscilloscope]);
+    const game = await roulette.getGame(id);
+    expect(game.sanity).to.deep.equal([5n, 5n]);
+    expect(game.jammed).to.deep.equal([true, false]);
+    expect(game.knownMask[0]).to.equal(0n);
+    expect(game.knownMask[1] & 1n).to.equal(1n);
+    expect((await decryptOutcome(game.pendingHandle)).value).to.equal(33n);
+
+    const address = await roulette.getAddress();
+    for (const handle of (await roulette.tapeHandles(id)).contaminated) {
+      await expectDenied(fhevm.userDecryptEbool(handle, address, player));
+      await expectDenied(fhevm.userDecryptEbool(handle, address, outsider));
+      await expectDenied(fhevm.publicDecryptEbool(handle));
+    }
+  });
+
+  it("skips jammer against a single item, scope on a known head and amp when tied", async function () {
+    const { roulette } = await deployHarness();
+    const items = [Item.Jammer, Item.Oscilloscope, Item.Amp, Item.Degausser];
+    const id = await configure(roulette, [true, false], {
+      activeSide: 1,
+      knownMask: [0, 1],
+      items: [[Item.Amp], items],
+    });
+    await confirmed(roulette.advanceEntity(id));
+    const game = await roulette.getGame(id);
+    expect(game.items[1]).to.deep.equal(items.map(BigInt));
+    expect((await decryptOutcome(game.pendingHandle)).value).to.equal(33n);
+  });
+
+  for (const entry of [
+    { title: "speaks on exactly half", tapes: [false, true], items: [], known: 0, sanity: [5, 5], expected: 32 },
+    {
+      title: "uses headphones below half",
+      tapes: [true, false, false],
+      items: [],
+      known: 0,
+      sanity: [5, 5],
+      expected: 37,
+    },
+    {
+      title: "ignores known future tapes",
+      tapes: [false, true, true],
+      items: [],
+      known: 6,
+      sanity: [5, 5],
+      expected: 36,
+    },
+    {
+      title: "prefers overwrite to degauss",
+      tapes: [true, false],
+      items: [Item.Degausser, Item.Overwrite],
+      known: 0,
+      sanity: [5, 5],
+      expected: 12,
+    },
+    {
+      title: "prefers degauss to amp when certain but head is unknown",
+      tapes: [true, true],
+      items: [Item.Degausser, Item.Overwrite, Item.Amp],
+      known: 0,
+      sanity: [4, 5],
+      expected: 8,
+    },
+    {
+      title: "uses amp on a certain lethal head",
+      tapes: [true, false],
+      items: [Item.Amp],
+      known: 1,
+      sanity: [2, 2],
+      expected: 24,
+    },
+    {
+      title: "uses amp when certain and ahead",
+      tapes: [true, true],
+      items: [Item.Amp],
+      known: 0,
+      sanity: [3, 4],
+      expected: 24,
+    },
+  ]) {
+    it(entry.title, async function () {
+      const { roulette } = await deployHarness();
+      const id = await configure(roulette, entry.tapes, {
+        activeSide: 1,
+        items: [[], entry.items],
+        knownMask: [0, entry.known],
+        sanity: [entry.sanity[0], entry.sanity[1]],
+      });
+      await confirmed(roulette.advanceEntity(id));
+      const game = await roulette.getGame(id);
+      expect(game.pending).to.equal(2n);
+      expect((await decryptOutcome(game.pendingHandle)).value).to.equal(BigInt(entry.expected));
+    });
+  }
+
+  it("keeps all play bits clear for an item even when the eventual tape can double", async function () {
+    const { roulette } = await deployHarness();
+    const id = await configure(roulette, [true, false], {
+      activeSide: 1,
+      items: [[], [Item.Overwrite]],
+      amplified: true,
+    });
+    await confirmed(roulette.advanceEntity(id));
+    expect((await decryptOutcome((await roulette.getGame(id)).pendingHandle)).value).to.equal(12n);
+    await resolve(roulette, id);
+    expect((await decryptOutcome((await roulette.getGame(id)).pendingHandle)).value).to.equal(35n);
+  });
+
+  it("preserves the entity overwrite flag privately and skips amp when it changed the head", async function () {
+    const { roulette, player, outsider } = await deployHarness();
+    const id = await configure(roulette, [false, true], {
+      activeSide: 1,
+      items: [[], [Item.Overwrite, Item.Amp]],
+      sanity: [4, 5],
+    });
+    await confirmed(roulette.advanceEntity(id));
+    expect((await decryptOutcome((await roulette.getGame(id)).pendingHandle)).value).to.equal(12n);
+    await resolve(roulette, id);
+    const game = await roulette.getGame(id);
+    expect(game.knownMask).to.deep.equal([1n, 1n]);
+    expect(game.items[1]).to.deep.equal([6n]);
+    expect((await decryptOutcome(game.pendingHandle)).value).to.equal(33n);
+    const flag = (await roulette.tapeHandles(id)).overwritten[0];
+    const address = await roulette.getAddress();
+    await expectDenied(fhevm.userDecryptEbool(flag, address, player));
+    await expectDenied(fhevm.userDecryptEbool(flag, address, outsider));
+    await expectDenied(fhevm.publicDecryptEbool(flag));
+  });
+
+  it("degausses a public-priority last tape and stops before acting in the new round", async function () {
+    const { roulette } = await deployHarness();
+    const id = await configure(roulette, [true], { activeSide: 1, items: [[], [Item.Degausser]] });
+    await expect(roulette.advanceEntity(id)).to.emit(roulette, "ItemUsed").withArgs(id, 1, Item.Degausser);
+    const game = await roulette.getGame(id);
+    expect(game.roundNumber).to.equal(2n);
+    expect(game.activeSide).to.equal(1n);
+    expect(game.pending).to.equal(0n);
+  });
+
+  it("pauses after exactly eight immediate item uses and resumes on the same tape", async function () {
+    const { roulette, outsider } = await deployHarness();
+    const id = await configure(roulette, [false], {
+      activeSide: 1,
+      knownMask: [0, 1],
+      items: [[], Array<number>(6).fill(Item.Monitor)],
+    });
+    // Draw two replacement monitors before the desk runs out, and only unusable items otherwise.
+    await setFixtureRolls(
+      id,
+      8,
+      8,
+      (rolls) =>
+        !rolls.includes(Item.Overwrite) &&
+        rolls.slice(0, 6).includes(Item.Monitor) &&
+        rolls.slice(0, 7).filter((item) => item === Item.Monitor).length === 2 &&
+        rolls[7] !== Item.Monitor,
+    );
+    const receipt = await confirmed(roulette.connect(outsider).advanceEntity(id));
+    const used = receipt.logs.filter((log) => roulette.interface.parseLog(log)?.name === "ItemUsed");
+    expect(used).to.have.length(8);
+    const paused = await roulette.getGame(id);
+    expect([paused.roundNumber, paused.head, paused.activeSide, paused.pending]).to.deep.equal([1n, 0n, 1n, 0n]);
+
+    await confirmed(roulette.advanceEntity(id));
+    const resumed = await roulette.getGame(id);
+    expect(resumed.pending).to.equal(2n);
+    expect((await decryptOutcome(resumed.pendingHandle)).value).to.equal(36n);
+  });
+
+  it("verifies exact deal counts and measures worst-case transaction HCU with margin", async function () {
+    const { roulette, player } = await deployHarness();
+    const metrics = process.env.STATIC_ROULETTE_HCU;
+    if (metrics) writeFileSync(metrics, "");
+    function measure(operation: string, receipt: TransactionReceipt) {
+      const { globalHCU, maxHCUDepth } = fhevm.computeTransactionHCU(receipt);
+      expect(globalHCU).to.be.greaterThan(0).and.lessThan(10_000_000);
+      expect(maxHCUDepth).to.be.greaterThan(0).and.lessThan(2_500_000);
+      if (metrics) appendFileSync(metrics, JSON.stringify({ operation, globalHCU, maxHCUDepth }) + "\n");
+    }
+
+    measure("round start with eight tapes", await confirmed(roulette.dealEight()));
+    const dealt = await roulette.currentGameOf(player.address);
+    const game = await roulette.getGame(dealt);
+    const tapes = (await roulette.tapeHandles(dealt)).contaminated;
+    const kinds = [];
+    for (const handle of tapes) kinds.push(await fhevm.debugger.decryptEbool(handle));
+    expect(game.tapeCount).to.equal(8n);
+    expect(game.contaminatedCount).to.equal(BigInt(kinds.filter(Boolean).length));
+    expect(game.items.map((items) => items.length)).to.deep.equal([2, 2]);
+
+    const eight = [false, true, false, true, false, true, false, true];
+    const items = [Item.Amp, Item.Overwrite];
+    const decision = await configure(roulette, eight, {
+      activeSide: 1,
+      items: [[], items],
+      sanity: [4, 5],
+    });
+    measure("entity decision with eight unknown tapes", await confirmed(roulette.advanceEntity(decision)));
+
+    const settlement = await configure(roulette, eight, { items: [[], items], sanity: [4, 5] });
+    measure("resolve and publish entity decision with seven unknown tapes", await play(roulette, settlement, true));
+    expect((await roulette.getGame(settlement)).pending).to.equal(2n);
+
+    const last = await configure(roulette, [true]);
+    await confirmed(roulette.play(last, true));
+    await setFixtureRolls(last, 6, 1, ([countOffset]) => countOffset === 5);
+    measure("resolve last tape and redeal eight tapes", await resolve(roulette, last));
+    const redealt = await roulette.getGame(last);
+    expect(redealt.tapeCount).to.equal(8n);
+    expect(redealt.pending).to.equal(0n);
+  });
+});

@@ -1,0 +1,108 @@
+import { toBeHex, isError, type Contract, type Log, type JsonRpcProvider } from "ethers";
+import type { DuelEvent, GameView } from "./contract";
+import type { Decryption } from "./decryption";
+import type { Handle } from "./decryption-worker";
+
+export const REPLAY_BLOCKS = 32;
+const HISTORY_BLOCKS = 128;
+const SPENT_EVENTS = ["TapePlayed", "TapeEjected"];
+
+export class DuelHistory {
+  constructor(
+    private readonly provider: JsonRpcProvider,
+    private readonly duel: Contract,
+    private readonly address: string,
+    private readonly decryption: Decryption,
+  ) {}
+
+  async logs(gameId: bigint, fromBlock: number, toBlock: number, events?: string[]): Promise<Log[]> {
+    if (fromBlock > toBlock) return [];
+    const topics = events?.map((name) => this.duel.interface.getEvent(name)!.topicHash) ?? null;
+    const filter = [topics, toBeHex(gameId, 32)];
+    const logs = await this.range(filter, fromBlock, toBlock);
+    return logs.sort((a, b) => a.blockNumber - b.blockNumber || a.index - b.index);
+  }
+
+  private async range(topics: (string[] | string | null)[], fromBlock: number, toBlock: number): Promise<Log[]> {
+    try {
+      return await this.provider.getLogs({ address: this.address, topics, fromBlock, toBlock });
+    } catch (error) {
+      const response = error as {
+        message?: string;
+        error?: { message?: string };
+        info?: { error?: { message?: string } };
+      } | null;
+      const message = response?.error?.message ?? response?.info?.error?.message ?? response?.message ?? "";
+      if (fromBlock === toBlock || !/range|too many (?:blocks|logs|results)|more than .*results|limit exceeded|response size/i.test(message)) {
+        throw error;
+      }
+      const middle = Math.floor((fromBlock + toBlock) / 2);
+      return [
+        ...await this.range(topics, fromBlock, middle),
+        ...await this.range(topics, middle + 1, toBlock),
+      ];
+    }
+  }
+
+  async decode(logs: Log[], decryption = this.decryption): Promise<DuelEvent[]> {
+    const events: DuelEvent[] = [];
+    for (const log of logs) {
+      const parsed = this.duel.interface.parseLog(log);
+      if (!parsed) continue;
+      const data: DuelEvent["data"] = {};
+      for (const [key, value] of Object.entries(parsed.args.toObject())) {
+        if (key !== "gameId") data[key] = typeof value === "bigint" ? Number(value) : value;
+      }
+      if (parsed.name === "TapeEjected") {
+        const result = await decryption.publicValue(data.handle as Handle);
+        data.contaminated = Boolean(result.value);
+      }
+      events.push({ name: parsed.name, data });
+    }
+    return events;
+  }
+
+  async spent(gameId: bigint, view: GameView, block: number, decryption: Decryption): Promise<boolean[]> {
+    let missing = view.head;
+    let end = block;
+    const spentLogs: Log[] = [];
+    while (missing > 0) {
+      const start = Math.max(0, end - HISTORY_BLOCKS + 1);
+      const found = (await this.logs(gameId, start, end, SPENT_EVENTS)).slice(-missing);
+      spentLogs.unshift(...found);
+      missing -= found.length;
+      if (missing > 0) end = await this.spendBlock(gameId, view.roundNumber, missing, start - 1);
+    }
+    // The last head-many spends belong to this round, including ejections.
+    return (await this.decode(spentLogs, decryption)).map((event) => Boolean(event.data.contaminated));
+  }
+
+  private async spendBlock(gameId: bigint, round: number, head: number, latest: number): Promise<number> {
+    const alreadySpent = async (blockTag: number) => {
+      try {
+        const state = await this.duel.getGame(gameId, { blockTag });
+        return Number(state.roundNumber) > round ||
+          (Number(state.roundNumber) === round && Number(state.head) >= head);
+      } catch (error) {
+        if (isError(error, "BAD_DATA") && error.value === "0x") return false;
+        throw error;
+      }
+    };
+    if (latest < 1 || !await alreadySpent(latest)) throw new Error("Missing spent tape history");
+    // Skip long idle stretches without asking the RPC for an oversized log range.
+    let upper = latest;
+    let distance = HISTORY_BLOCKS;
+    let lower = Math.max(0, upper - distance);
+    while (lower > 0 && await alreadySpent(lower)) {
+      upper = lower;
+      distance *= 2;
+      lower = Math.max(0, upper - distance);
+    }
+    while (upper - lower > 1) {
+      const middle = Math.floor((upper + lower) / 2);
+      if (await alreadySpent(middle)) upper = middle;
+      else lower = middle;
+    }
+    return upper;
+  }
+}

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="%BASE_URL%game/static-roulette.png">
+    <title>Static Roulette</title>
+  </head>
+  <body>
+    <canvas id="game" aria-label="Static Roulette" tabindex="0"></canvas>
+    <p id="loading" role="status"></p>
+    <script>
+      const supportedLanguage = (navigator.languages?.length ? navigator.languages : [navigator.language])
+        .map((language) => language.toLowerCase().split("-")[0])
+        .find((language) => language === "zh" || language === "en");
+      const chinese = supportedLanguage === "zh";
+      document.documentElement.lang = chinese ? "zh-Hans" : "en";
+      document.title = chinese ? "异常频段" : "Static Roulette";
+      document.querySelector("#game").setAttribute("aria-label", document.title);
+      document.querySelector("#loading").textContent = chinese ? "正在接通监听室…" : "Opening the listening room…";
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

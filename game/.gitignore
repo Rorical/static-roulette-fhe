@@ -1,0 +1,20 @@
+# Godot import cache and editor state
+.godot/
+*.translation
+
+# Export output
+/build/
+/export/
+export_credentials.cfg
+
+# Python bytecode from the Blender model scripts
+__pycache__/
+
+# Working notes
+.plans/
+
+# OS and editor metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

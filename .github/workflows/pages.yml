@@ -1,0 +1,86 @@
+name: Deploy web game to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
+        id: pages
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install Godot and Web export templates
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          release_url=https://github.com/godotengine/godot/releases/download/4.7.2-stable
+          editor=Godot_v4.7.2-stable_linux.x86_64
+          templates=Godot_v4.7.2-stable_export_templates.tpz
+          template_dir="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/4.7.2.stable"
+          curl --fail --silent --show-error --location --retry 3 --remote-name "$release_url/$editor.zip"
+          curl --fail --silent --show-error --location --retry 3 --remote-name "$release_url/$templates"
+          # Both hashes are pinned from the official release's SHA512-SUMS.txt.
+          sha512sum --check <<EOF
+          9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65  $editor.zip
+          ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079  $templates
+          EOF
+          unzip -q "$editor.zip"
+          install -D -m 755 "$editor" "$RUNNER_TEMP/godot-bin/godot"
+          mkdir -p "$template_dir"
+          unzip -q -j "$templates" 'templates/web*.zip' 'templates/version.txt' -d "$template_dir"
+          echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
+      - name: Import Godot project
+        run: godot --headless --path game --import
+      - name: Export Godot game
+        working-directory: web
+        run: npm run export:game
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+      - name: Build web game
+        working-directory: web
+        shell: bash
+        env:
+          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          VITE_STATIC_ROULETTE_ADDRESS: ${{ vars.VITE_STATIC_ROULETTE_ADDRESS }}
+          VITE_SEPOLIA_RPC_URL: ${{ secrets.VITE_SEPOLIA_RPC_URL }}
+        run: |
+          : "${VITE_STATIC_ROULETTE_ADDRESS:?Set the VITE_STATIC_ROULETTE_ADDRESS repository variable}"
+          : "${VITE_SEPOLIA_RPC_URL:?Set the VITE_SEPOLIA_RPC_URL repository secret}"
+          npm run build -- --base="${PAGES_BASE_PATH%/}/"
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
+        id: deployment

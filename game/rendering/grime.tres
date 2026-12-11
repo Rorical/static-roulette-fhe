@@ -1,0 +1,18 @@
+[gd_resource type="NoiseTexture2D" load_steps=3 format=3]
+
+[sub_resource type="FastNoiseLite" id="noise"]
+noise_type = 3
+frequency = 0.045
+fractal_octaves = 5
+fractal_gain = 0.6
+
+[sub_resource type="Gradient" id="tone"]
+offsets = PackedFloat32Array(0.3, 0.65, 1)
+colors = PackedColorArray(0.7, 0.68, 0.64, 1, 0.92, 0.91, 0.89, 1, 1, 1, 1, 1)
+
+[resource]
+width = 512
+height = 512
+seamless = true
+color_ramp = SubResource("tone")
+noise = SubResource("noise")

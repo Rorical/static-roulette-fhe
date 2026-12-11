@@ -1,0 +1,15 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://desk/item_prop.gd" id="1_script"]
+
+[sub_resource type="BoxShape3D" id="shape"]
+size = Vector3(0.18, 0.16, 0.18)
+
+[node name="ItemProp" type="Area3D"]
+script = ExtResource("1_script")
+
+[node name="Shape" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.08, 0)
+shape = SubResource("shape")
+
+[node name="Look" type="Node3D" parent="."]
