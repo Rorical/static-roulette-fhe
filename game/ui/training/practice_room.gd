@@ -40,7 +40,9 @@ func _ready() -> void:
 	tag.get_parent().remove_child(tag)
 	_console.add_child(tag)
 	add_child(room)
-	_switch.position = Vector3(0.34, 0.0, 0.30)
+	# The bare strip beside the spent tray stays clear of all six item slots.
+	_switch.position = Vector3(1.02, 0.0, -0.28)
+	_switch.scale = Vector3.ONE * 0.64
 	_fit_switch_plate()
 	_switch.show_for_match(true)
 	_switch.pressed.connect(_toggle_order)
