@@ -1,0 +1,43 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://ui/lobby/lobby.gd" id="1_lobby"]
+[ext_resource type="Script" path="res://ui/lobby/lobby_console.gd" id="2_console"]
+
+[sub_resource type="StyleBoxFlat" id="receipt_case"]
+content_margin_left = 9.0
+content_margin_right = 9.0
+content_margin_top = 5.0
+content_margin_bottom = 5.0
+bg_color = Color(0.036, 0.086, 0.061, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.29, 0.247, 0.176, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[node name="WagerLobby" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_lobby")
+
+[node name="Console" type="PanelContainer" parent="."]
+script = ExtResource("2_console")
+
+[node name="StakeReceipt" type="Label" parent="."]
+visible = false
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.78, 0.91, 0.75, 1)
+theme_override_colors/font_shadow_color = Color(0.03, 0.06, 0.035, 1)
+theme_override_constants/shadow_offset_x = 2
+theme_override_constants/shadow_offset_y = 2
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("receipt_case")

@@ -235,3 +235,112 @@ msgstr "钱包已切换，请确认对局后重试。"
 
 msgid "ERR_WALLET_PENDING"
 msgstr "请先在钱包中确认或取消待处理请求。"
+
+# lobby
+msgid "LOBBY_CHANNEL"
+msgstr "频道选择"
+
+msgid "LOBBY_ENTITY"
+msgstr "异常实体"
+
+msgid "LOBBY_RANKED"
+msgstr "排位专线"
+
+msgid "LOBBY_PRIVATE"
+msgstr "私人专线"
+
+msgid "LOBBY_STAKE"
+msgstr "押注 / CHIP"
+
+msgid "LOBBY_GAME_ID"
+msgstr "对局编号"
+
+msgid "LOBBY_BACK"
+msgstr "返回"
+
+msgid "LOBBY_START"
+msgstr "开局"
+
+msgid "LOBBY_DIAL"
+msgstr "拨号"
+
+msgid "LOBBY_HOST"
+msgstr "开设专线"
+
+msgid "LOBBY_JOIN"
+msgstr "加入"
+
+msgid "LOBBY_RINGING"
+msgstr "呼叫中…"
+
+msgid "LOBBY_LOCKED"
+msgstr "专线已接通"
+
+msgid "LOBBY_HANG_UP"
+msgstr "挂断"
+
+msgid "LOBBY_COPY"
+msgstr "复制邀请链接"
+
+msgid "LOBBY_COPIED"
+msgstr "已复制邀请链接"
+
+msgid "LOBBY_PAYOUT"
+msgstr "结算"
+
+msgid "LOBBY_DECODING"
+msgstr "解密中…"
+
+msgid "LOBBY_RETURN"
+msgstr "返回总机"
+
+msgid "LOBBY_SENDING"
+msgstr "发送中…"
+
+msgid "LOBBY_CONNECT"
+msgstr "连接钱包"
+
+msgid "LOBBY_APPROVE"
+msgstr "授权 CHIP"
+
+msgid "LOBBY_FUND"
+msgstr "为会话充值"
+
+msgid "LOBBY_AMOUNT"
+msgstr "%s CHIP"
+
+msgid "LOBBY_LOWER"
+msgstr "降低押注"
+
+msgid "LOBBY_RAISE"
+msgstr "提高押注"
+
+msgid "LOBBY_VERIFYING"
+msgstr "核验押注中…"
+
+msgid "LOBBY_REFUNDED"
+msgstr "押注已退回"
+
+msgid "LOBBY_REVEAL"
+msgstr "解密结算"
+
+msgid "LOBBY_SEALED"
+msgstr "— — —"
+
+msgid "LOBBY_ACCEPTED"
+msgstr "实际押注 · %s CHIP"
+
+msgid "LOBBY_STAKE_SEALED"
+msgstr "押注已封存"
+
+msgid "LOBBY_ID_END"
+msgstr "对局编号尾号 %s"
+
+msgid "LOBBY_TX_HASH"
+msgstr "交易哈希"
+
+msgid "LOBBY_RECOVER"
+msgstr "恢复请求"
+
+msgid "LOBBY_SYNC"
+msgstr "同步牌桌"
