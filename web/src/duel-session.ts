@@ -1,5 +1,5 @@
-import { Contract, ZeroAddress, ZeroHash, isError, type Block, type JsonRpcProvider, type Log, type TransactionReceipt, type Wallet } from "ethers";
-import { BurnerTransactions } from "./burner-transactions";
+import { Contract, ZeroAddress, ZeroHash, getBigInt, getNumber, isError, type Block, type JsonRpcProvider, type Log, type TransactionReceipt, type Wallet } from "ethers";
+import { BurnerTransactions, type FeeBlock } from "./burner-transactions";
 import { Pending, Status, pendingHandles, rollPurposes, toView, type GameView, type Mode, type TapeKnowledge } from "./contract";
 import { Decryption } from "./decryption";
 import { InterfaceError, withDeadline } from "./deadline";
@@ -28,7 +28,6 @@ export class DuelSession {
   private rollTarget?: Block;
   private rollReading = false;
   private spentRestoreRound?: number;
-  private deadline?: number | null;
 
   constructor(
     rpc: string,
@@ -82,7 +81,6 @@ export class DuelSession {
   reopen(): void {
     this.matchKey = undefined;
     this.queueKey = undefined;
-    this.deadline = undefined;
     this.spentRestoreRound = undefined;
     this.shown = undefined;
     this.lastBlock = undefined;
@@ -97,7 +95,6 @@ export class DuelSession {
     this.rollTarget = undefined;
     this.matchKey = undefined;
     this.queueKey = undefined;
-    this.deadline = undefined;
     this.emit({ type: "deskReset" });
   }
 
@@ -137,9 +134,19 @@ export class DuelSession {
 
   async claimTimeout(gameId: bigint): Promise<void> {
     if (this.mode !== "pvp" || !this.gameId || gameId !== this.gameId) return;
-    const { view, block } = await this.refresh();
-    if (view.status !== Status.Playing || view.activeSide === this.seat || view.pending || !view.deadline || view.deadline > block.timestamp) return;
-    await this.settle("claimTimeout", [this.gameId], block);
+    // Bypass the display cache and pin the game read to the timestamp's block.
+    const header: { hash: string; timestamp: string; baseFeePerGas: string } | null =
+      await this.provider.send("eth_getBlockByNumber", ["latest", false]);
+    if (!header?.hash) throw new InterfaceError("ERR_CHAIN");
+    const data = this.duel.interface.encodeFunctionData("getGame", [gameId]);
+    const result: string = await this.provider.send("eth_call", [
+      { to: this.address, data }, { blockHash: header.hash, requireCanonical: true },
+    ]);
+    const view = toView(this.duel.interface.decodeFunctionResult("getGame", result)[0]);
+    const seat = view.owner.indexOf(this.owner);
+    if (gameId !== this.gameId || seat === -1 || view.status !== Status.Playing || view.activeSide !== 1 - seat ||
+        view.pending || !view.deadline || view.deadline > getNumber(header.timestamp)) return;
+    await this.settle("claimTimeout", [gameId], { hash: header.hash, baseFeePerGas: getBigInt(header.baseFeePerGas) });
   }
 
   async progress(initial = this.shown): Promise<void> {
@@ -166,7 +173,7 @@ export class DuelSession {
   }
 
   private submit(
-    intent: Parameters<BurnerTransactions["submit"]>[1], args: unknown[], gas: bigint, block: Block,
+    intent: Parameters<BurnerTransactions["submit"]>[1], args: unknown[], gas: bigint, block: FeeBlock,
   ) {
     if (!this.isConnected()) throw new InterfaceError("ERR_NO_WALLET");
     return this.transactions.submit(this.duel, intent, args, gas, block, {
@@ -175,7 +182,7 @@ export class DuelSession {
   }
 
   private async settle(
-    method: "resolve" | "advanceEntity" | "claimTimeout", args: unknown[], block: Block,
+    method: "resolve" | "advanceEntity" | "claimTimeout", args: unknown[], block: FeeBlock,
   ): Promise<GameView> {
     let receipt: TransactionReceipt | null = null;
     try {
@@ -233,12 +240,16 @@ export class DuelSession {
       const logs = canonical && cursor && block.number === cursor.number + 1
         ? await this.animationLogs(block.number)
         : undefined;
-      this.emitLifecycle(view);
+      this.emitLifecycle(view, block.timestamp);
       if (logs?.length && logs.every((log) => log.transactionHash === logs[0].transactionHash)) {
-        await this.emitUpdate(view, block.number, logs);
+        await this.emitUpdate(view, block, logs);
       } else {
-        this.emitSnapshot(view, block.number);
+        this.emitSnapshot(view, block);
       }
+    } else if (this.mode === "pvp" && view.status === Status.Playing && !view.pending && view.deadline &&
+        this.lastBlock && this.lastBlock.timestamp < view.deadline && view.deadline <= block.timestamp) {
+      // Expiry can happen in a block that leaves the game view unchanged.
+      this.emitState(view, block.timestamp, [], [], null);
     }
     this.trackRolls(block);
     this.lastBlock = block;
@@ -263,13 +274,13 @@ export class DuelSession {
     }
     const logs = receipt.logs.filter((log) => log.address === this.address &&
       log.topics[1] && BigInt(log.topics[1]) === this.gameId);
-    this.emitLifecycle(view);
+    this.emitLifecycle(view, block.timestamp);
     const changed = !sameView(this.shown, view);
     if (sameView(this.shown, parent) && blockLogs?.length === logs.length &&
         blockLogs.every((log) => log.transactionHash === receipt.hash)) {
-      await this.emitUpdate(view, number, logs);
+      await this.emitUpdate(view, block, logs);
     } else {
-      this.emitSnapshot(view, number);
+      this.emitSnapshot(view, block);
     }
     this.lastBlock = block;
     this.trackRolls(block, number - 1);
@@ -336,20 +347,20 @@ export class DuelSession {
     });
   }
 
-  private async emitUpdate(view: GameView, block: number, logs: readonly Log[]): Promise<void> {
+  private async emitUpdate(view: GameView, block: Block, logs: readonly Log[]): Promise<void> {
     // Ejection colors require the relayer. Restore them separately to keep the turn usable.
     if (this.shown?.roundNumber && logs.length && !logs.some((log) =>
       log.topics[0] === this.duel.interface.getEvent("TapeEjected")!.topicHash)) {
       const events = await this.history.decode([...logs]);
       this.shown = view;
-      this.emitState(view, events, [], null);
-      this.restoreLabels(this.gameId, view, block, ++this.snapshotVersion);
+      this.emitState(view, block.timestamp, events, [], null);
+      this.restoreLabels(this.gameId, view, block.number, ++this.snapshotVersion);
     } else {
       this.emitSnapshot(view, block);
     }
   }
 
-  private emitLifecycle(view: GameView): void {
+  private emitLifecycle(view: GameView, chainTime: number): void {
     this.seat = view.owner.indexOf(this.owner);
     if (this.seat === -1) return;
     const gameId = this.gameId.toString();
@@ -367,7 +378,7 @@ export class DuelSession {
       }
     }
     if (!view.roundNumber || view.status === Status.Cancelled) {
-      this.emitClock(view, gameId);
+      this.emitClock(view, gameId, chainTime);
       return;
     }
     const opponent = view.owner[1 - this.seat];
@@ -381,30 +392,27 @@ export class DuelSession {
         tier: this.mode === "pvp" ? view.tier : null, sessionReady, terminal,
       });
     }
-    this.emitClock(view, gameId);
+    this.emitClock(view, gameId, chainTime);
   }
 
-  private emitClock(view: GameView, gameId: string): void {
+  private emitClock(view: GameView, gameId: string, chainTime: number): void {
     if (this.mode !== "pvp") return;
     const deadline = view.status === Status.Playing && !view.pending ? view.deadline || null : null;
-    if (deadline === this.deadline) return;
-    this.deadline = deadline;
-    this.emit({ type: "clock", mode: this.mode, gameId, deadline });
+    this.emit({ type: "clock", mode: this.mode, gameId, deadline, chainTime });
   }
 
-  private emitState(view: GameView, events: object[], knowledge: TapeKnowledge[], spent: boolean[] | null): void {
+  private emitState(view: GameView, chainTime: number, events: object[], knowledge: TapeKnowledge[], spent: boolean[] | null): void {
     if (this.seat === -1 || !view.roundNumber) return;
     const identity = { mode: this.mode, gameId: this.gameId.toString() };
-    this.emit({ type: "state", ...identity, view, events, knowledge, spent });
+    this.emit({ type: "state", ...identity, view, chainTime, events, knowledge, spent });
     if (view.status === Status.Finished || (this.mode === "pve" && view.roundNumber === 1)) this.revealAmounts(this, view);
   }
 
-  private emitSnapshot(view: GameView, block: number): void {
+  private emitSnapshot(view: GameView, block: Block): void {
     this.shown = view;
-    this.emitLifecycle(view);
-    this.emitState(view, [], [], []);
+    this.emitState(view, block.timestamp, [], [], []);
     this.spentRestoreRound = view.head ? view.roundNumber : undefined;
-    this.restoreLabels(this.gameId, view, block, ++this.snapshotVersion);
+    this.restoreLabels(this.gameId, view, block.number, ++this.snapshotVersion);
   }
 
   private restoreLabels(gameId: bigint, view: GameView, block: number, version: number): void {

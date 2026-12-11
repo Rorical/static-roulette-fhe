@@ -66,6 +66,12 @@ func _ready() -> void:
 		prop.hover_changed.connect(_on_prop_hover_changed.bind(prop))
 
 
+## The human listener's headset is worn as part of the transmission.
+func show_remote_listener(is_remote: bool) -> void:
+	_headphones[ENTITY_SIDE].visible = not is_remote
+	_lamp_spill.shadow_opacity = 0.49 if is_remote else 1.0
+
+
 ## Brings the desk in line with `duel`. With `accepts_input` the player may
 ## pick an action, which is then reported through `action_chosen`.
 func show_duel(duel: Duel, accepts_input: bool) -> void:

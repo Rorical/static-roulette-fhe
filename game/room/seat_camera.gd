@@ -18,7 +18,14 @@ const MAX_SHAKE_OFFSET := 0.03
 ## barely register and big ones settle quickly.
 const TRAUMA_DECAY := 1.3
 
+const PORTRAIT_CAMERA_OFFSET := Vector3(0.10, 1.09, 0.07)
+const PORTRAIT_PITCH := deg_to_rad(23.0)
+const PORTRAIT_FOV := 45.0
+
+var _landscape_rest: Transform3D
+var _landscape_fov: float
 var _rest: Transform3D
+var _portrait_weight := 0.0
 var _look := Vector2.ZERO
 var _focus_point := Vector3.ZERO
 var _focus_weight := 0.0
@@ -31,15 +38,31 @@ var _lean_tween: Tween
 
 
 func _ready() -> void:
-	_rest = global_transform
+	_landscape_rest = global_transform
+	_landscape_fov = fov
 	_noise.frequency = 0.9
+	get_viewport().size_changed.connect(_fit_frame)
+	_fit_frame()
+
+
+func _fit_frame() -> void:
+	var size := get_viewport().get_visible_rect().size
+	var aspect := size.x / maxf(size.y, 1.0)
+	_portrait_weight = 1.0 - smoothstep(0.46, 1.0, aspect)
+	# Raise and tilt the camera as the frame narrows to fit the clock and cutoff.
+	var portrait_basis := _landscape_rest.basis.rotated(Vector3.RIGHT, -PORTRAIT_PITCH)
+	_rest = Transform3D(
+		_landscape_rest.basis.slerp(portrait_basis, _portrait_weight),
+		_landscape_rest.origin + PORTRAIT_CAMERA_OFFSET * _portrait_weight
+	)
+	fov = lerpf(_landscape_fov, PORTRAIT_FOV, _portrait_weight)
 
 
 func _process(delta: float) -> void:
 	_seconds += delta
 	_trauma = maxf(_trauma - TRAUMA_DECAY * delta, 0.0)
 
-	var pointer_pull := lerpf(1.0, LOOK_WHILE_FOCUSED, _focus_weight)
+	var pointer_pull := lerpf(1.0, LOOK_WHILE_FOCUSED, _focus_weight) * lerpf(1.0, 0.5, _portrait_weight)
 	var pointer := _pointer_offset()
 	var wanted_look := Vector2(-pointer.x * LOOK_YAW, -pointer.y * LOOK_PITCH) * pointer_pull
 	_look = _look.lerp(wanted_look, 1.0 - exp(-delta * LOOK_SHARPNESS))

@@ -344,3 +344,7 @@ msgstr "恢复请求"
 
 msgid "LOBBY_SYNC"
 msgstr "同步牌桌"
+
+# pvp
+msgid "PVP_CLAIM_TIMEOUT"
+msgstr "申请判胜"

@@ -344,3 +344,7 @@ msgstr "Recover Request"
 
 msgid "LOBBY_SYNC"
 msgstr "Sync Desk"
+
+# pvp
+msgid "PVP_CLAIM_TIMEOUT"
+msgstr "CLAIM WIN"

@@ -1,0 +1,26 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://room/turn_clock.gd" id="1_clock"]
+[ext_resource type="PackedScene" path="res://room/clock_counter.glb" id="2_counter"]
+[ext_resource type="FontFile" path="res://fonts/fusion-pixel/fusion-pixel-12px-proportional-zh_hans.otf.woff2" id="3_font"]
+
+[node name="TurnClock" type="Node3D"]
+visible = false
+script = ExtResource("1_clock")
+
+[node name="Counter" parent="." instance=ExtResource("2_counter")]
+
+[node name="Digits" type="Label3D" parent="."]
+position = Vector3(0, 0, 0.099)
+text = "--:--"
+font = ExtResource("3_font")
+font_size = 84
+outline_size = 0
+pixel_size = 0.00221
+
+[node name="DisplayLight" type="OmniLight3D" parent="."]
+position = Vector3(0, 0, 0.145)
+light_color = Color(0.73, 0.91, 0.74, 1)
+light_energy = 0.29
+omni_range = 0.4
+omni_attenuation = 1.4

@@ -1,7 +1,9 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://entities/unnamable/unnamable.gd" id="1_script"]
 [ext_resource type="Shader" path="res://entities/unnamable/tentacle.gdshader" id="2_shader"]
+[ext_resource type="Script" path="res://entities/unnamable/remote_listener.gd" id="3_listener"]
+[ext_resource type="PackedScene" path="res://entities/unnamable/listener.glb" id="4_mesh"]
 
 [sub_resource type="SphereMesh" id="core_mesh"]
 radius = 0.72
@@ -26,3 +28,10 @@ extra_cull_margin = 1.0
 material_override = SubResource("tentacle_material")
 
 [node name="Eyes" type="Node3D" parent="."]
+
+[node name="RemoteSignal" type="Node3D" parent="."]
+scale = Vector3(2.380952, 2.380952, 2.380952)
+visible = false
+script = ExtResource("3_listener")
+
+[node name="Listener" parent="RemoteSignal" instance=ExtResource("4_mesh")]
