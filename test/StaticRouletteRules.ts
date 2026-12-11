@@ -272,7 +272,7 @@ describe("StaticRoulette rules", function () {
     const second = await decryptPending(roulette, id);
     await expect(roulette.resolve(id, second.cleartexts, first.proof)).to.be.reverted;
     await approveGame(await roulette.chips(), await roulette.getAddress(), player);
-    await confirmed(startPve(roulette, player, player.address));
+    await confirmed(startPve(roulette, player, player.address, 0n, id));
     expect(await roulette.currentGameOf(player.address)).to.be.greaterThan(id);
     expect((await roulette.getGame(id)).status).to.equal(3n);
     await expect(roulette.resolve(id, second.cleartexts, second.proof)).to.be.revertedWithCustomError(

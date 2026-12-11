@@ -38,10 +38,16 @@ export async function confirmed(transaction: Promise<ContractTransactionResponse
   return receipt;
 }
 
-export async function startPve(roulette: StaticRoulette, owner: Signer, session: string, stake = 0n) {
+export async function startPve(
+  roulette: StaticRoulette,
+  owner: Signer,
+  session: string,
+  stake = 0n,
+  expectedPrevious = 0n,
+) {
   const input = fhevm.createEncryptedInput(await roulette.getAddress(), await owner.getAddress());
   const encrypted = await input.add64(stake).encrypt();
-  return roulette.connect(owner).startGame(encrypted.handles[0], encrypted.inputProof, session);
+  return roulette.connect(owner).startGame(encrypted.handles[0], encrypted.inputProof, session, expectedPrevious);
 }
 
 export async function approveGame(token: string, game: string, owner: Signer) {
@@ -77,7 +83,8 @@ export async function playFullGame(
   }
 
   await approveGame(await roulette.chips(), await roulette.getAddress(), owner);
-  await submit("startGame", startPve(roulette, owner, await session.getAddress()));
+  const predecessor = await roulette.currentGameOf(await owner.getAddress());
+  await submit("startGame", startPve(roulette, owner, await session.getAddress(), 0n, predecessor));
   const gameId = await roulette.currentGameOf(await owner.getAddress());
   const turns = roulette.connect(session);
 
