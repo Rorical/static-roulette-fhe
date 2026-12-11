@@ -5,6 +5,13 @@ export type BurnerIntent = "useItem" | "play" | "resolve" | "advanceEntity" | "c
 export type OwnerIntent = "fund" | "faucet" | "setOperator" | "startGame" |
   "enterQueue" | "cancelQueue" | "createPrivate" | "joinPrivate";
 
+export interface WalletPayment {
+  to: string;
+  data?: string;
+  value?: string;
+  gas?: string;
+}
+
 export interface PendingTransaction {
   hash: string | null;
   sender: string;
@@ -12,6 +19,7 @@ export interface PendingTransaction {
   intent: BurnerIntent | OwnerIntent;
   game?: { contract: string; id: string; pendingSeed?: string };
   signed?: string;
+  walletRequest?: { id: string; payment: WalletPayment; afterBlock: number };
   unseenSince?: number;
 }
 
@@ -37,6 +45,29 @@ export class TransactionJournal {
 
   discard(): void {
     localStorage.removeItem(this.key);
+  }
+
+  currentBlock(): Promise<number> {
+    return this.lookup(this.provider.getBlockNumber());
+  }
+
+  async identifyWalletRequest(id: string, hash: string): Promise<void> {
+    const entry = this.read();
+    const request = entry?.walletRequest;
+    if (!entry || entry.hash || request?.id !== id) throw new InterfaceError("ERR_INPUT");
+    const transaction = await this.lookup(this.provider.getTransaction(hash));
+    if (!transaction) throw new InterfaceError("ERR_TX_PENDING");
+    const { payment } = request;
+    if ((transaction.blockNumber !== null && transaction.blockNumber <= request.afterBlock) ||
+        transaction.from !== entry.sender || transaction.to !== payment.to ||
+        transaction.data !== (payment.data ?? "0x") || transaction.value !== BigInt(payment.value ?? 0)) {
+      throw new InterfaceError("ERR_INPUT");
+    }
+    const current = this.read();
+    if (current?.walletRequest?.id !== id || (current.hash && current.hash !== hash)) {
+      throw new InterfaceError("ERR_INPUT");
+    }
+    this.record({ ...entry, hash, nonce: transaction.nonce, unseenSince: undefined });
   }
 
   async broadcast(signed: string, hash: string): Promise<void> {
@@ -84,7 +115,7 @@ export class TransactionJournal {
   private async inspect(
     pending: PendingTransaction, checkDropped: boolean,
   ): Promise<TransactionReceipt | null | undefined> {
-    if (!pending.hash) return this.expireUnseen(pending);
+    if (!pending.hash) throw new InterfaceError("ERR_WALLET_PENDING");
     const receipt = await this.lookup(this.provider.getTransactionReceipt(pending.hash));
     if (receipt) {
       this.discard();

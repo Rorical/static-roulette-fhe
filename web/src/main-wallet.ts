@@ -4,7 +4,7 @@ import {
 } from "ethers";
 import { SEPOLIA_ID } from "./contract";
 import { InterfaceError, withDeadline } from "./deadline";
-import { definitelyRejected, TransactionJournal, UNSEEN_WAIT, type OwnerIntent, type PendingTransaction } from "./transaction-journal";
+import { definitelyRejected, TransactionJournal, UNSEEN_WAIT, type OwnerIntent, type PendingTransaction, type WalletPayment } from "./transaction-journal";
 
 export type InjectedWallet = Eip1193Provider & {
   on?: (event: string, listener: () => void) => void;
@@ -19,6 +19,7 @@ export class MainWallet {
     readonly address: string,
     private readonly injected: InjectedWallet,
     private readonly journal: TransactionJournal,
+    private readonly isConnected: () => boolean,
   ) {}
 
   static async account(prompt: boolean): Promise<{ address: string; injected: InjectedWallet } | undefined> {
@@ -27,7 +28,7 @@ export class MainWallet {
       if (prompt) throw new InterfaceError("ERR_NO_WALLET");
       return;
     }
-    const [account] = await injected.request({
+    let [account] = await injected.request({
       method: prompt ? "eth_requestAccounts" : "eth_accounts",
     }) as string[];
     if (!account) {
@@ -38,6 +39,8 @@ export class MainWallet {
       await injected.request({
         method: "wallet_switchEthereumChain", params: [{ chainId: toQuantity(SEPOLIA_ID) }],
       });
+      [account] = await injected.request({ method: "eth_accounts" }) as string[];
+      if (!account) throw new InterfaceError("ERR_NO_WALLET");
     }
     if (!await MainWallet.onGameChain(injected)) {
       if (prompt) throw new InterfaceError("ERR_WALLET_CHAIN");
@@ -53,7 +56,9 @@ export class MainWallet {
   private async checkAccount(): Promise<void> {
     if (!await MainWallet.onGameChain(this.injected)) throw new InterfaceError("ERR_WALLET_CHAIN");
     const [account] = await this.injected.request({ method: "eth_accounts" }) as string[];
-    if (!account || getAddress(account) !== this.address) throw new InterfaceError("ERR_NO_WALLET");
+    if (!account || getAddress(account) !== this.address || !this.isConnected()) {
+      throw new InterfaceError("ERR_WALLET_CHANGED");
+    }
   }
 
   signTypedData: Wallet["signTypedData"] = async (domain, types, value) => {
@@ -65,35 +70,38 @@ export class MainWallet {
   };
 
   async send(
-    intent: OwnerIntent, request: { to: string; data?: string; value?: string; gas?: string },
+    intent: OwnerIntent, request: WalletPayment,
     game?: PendingTransaction["game"],
   ): Promise<TransactionReceipt> {
+    const afterBlock = await this.journal.currentBlock();
     await this.checkAccount();
+    const id = crypto.randomUUID();
     const pending: PendingTransaction = {
-      hash: null, sender: this.address, nonce: null, intent, unseenSince: Date.now(), ...(game ? { game } : {}),
+      hash: null, sender: this.address, nonce: null, intent, game, walletRequest: { id, payment: request, afterBlock },
     };
     this.journal.record(pending);
-    try {
-      // The injected wallet allocates the nonce against its own mempool.
-      const reply = this.injected.request({
-        method: "eth_sendTransaction", params: [{ from: this.address, ...request }],
-      }).then((hash: string) => {
-        // A wallet can reply after the UI deadline. Keep the hash if this intent is still current.
-        const current = this.journal.read();
-        if (current?.hash === null && current.unseenSince === pending.unseenSince) {
-          pending.hash = hash;
-          this.journal.record(pending);
-        }
-        return hash;
-      });
-      await withDeadline(reply, UNSEEN_WAIT, new InterfaceError("ERR_TX_PENDING"));
-    } catch (error) {
+    // Keep tracking the injected provider after the UI deadline. The wallet allocates the nonce.
+    const reply = Promise.resolve().then(() => this.injected.request({
+      method: "eth_sendTransaction", params: [{ from: this.address, ...request }],
+    })).then((hash: string) => {
+      const current = this.journal.read();
+      if (current?.walletRequest?.id !== id) throw new InterfaceError("ERR_WALLET_PENDING");
+      if (!current.hash) {
+        pending.hash = hash;
+        pending.unseenSince = Date.now();
+        this.journal.record(pending);
+      } else {
+        throw new InterfaceError("ERR_TX_PENDING");
+      }
+    }, (error: unknown) => {
+      const current = this.journal.read();
       if (definitelyRejected(error) || (error as { code?: number } | null)?.code === 4001) {
-        this.journal.discard();
+        if (current?.walletRequest?.id === id && !current.hash) this.journal.discard();
         throw error;
       }
-      throw new InterfaceError("ERR_TX_PENDING");
-    }
+      throw new InterfaceError("ERR_WALLET_PENDING");
+    });
+    await withDeadline(reply, UNSEEN_WAIT, new InterfaceError("ERR_WALLET_PENDING"));
     const receipt = await this.journal.confirm(pending);
     if (receipt?.status !== 1) throw new InterfaceError("ERR_TX_FAILED");
     return receipt;

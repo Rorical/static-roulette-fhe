@@ -23,6 +23,9 @@ export class DuelSession {
   private matchKey?: string;
   private queueKey?: string;
   private readonly shownRolls = new Set<string>();
+  private rollGeneration = 0;
+  private lastRoll?: Log;
+  private spentRestoreRound?: number;
   private deadline?: number | null;
 
   constructor(
@@ -37,6 +40,7 @@ export class DuelSession {
     private readonly emit: (message: object) => void,
     private readonly revealAmounts: (game: DuelSession, view: GameView) => void,
     private readonly isConnected: () => boolean,
+    private readonly refunded: () => void,
   ) {
     this.decryption = new Decryption(rpc, [address], burner.address, burner);
     this.restoration = new Decryption(rpc, [address], burner.address, burner);
@@ -51,6 +55,7 @@ export class DuelSession {
 
   dispose(): void {
     this.snapshotVersion++;
+    this.rollGeneration++;
     this.decryption.dispose();
     this.restoration.dispose();
   }
@@ -76,19 +81,36 @@ export class DuelSession {
     this.matchKey = undefined;
     this.queueKey = undefined;
     this.deadline = undefined;
+    this.spentRestoreRound = undefined;
     this.shown = undefined;
     this.lastBlock = undefined;
     this.snapshotVersion++;
+    this.resetRolls();
   }
 
-  async afterEntry(receipt: TransactionReceipt, knownId?: bigint): Promise<GameView> {
+  private resetRolls(): void {
+    this.rollGeneration++;
+    this.shownRolls.clear();
+    this.lastRoll = undefined;
+    this.matchKey = undefined;
+    this.queueKey = undefined;
+    this.deadline = undefined;
+    this.emit({ type: "deskReset" });
+  }
+
+  async afterEntry(receipt: TransactionReceipt, knownId?: bigint): Promise<void> {
     const topics = ["GameCreated", ...(this.mode === "pvp" ? ["GameMatched"] : [])]
       .map((name) => this.duel.interface.getEvent(name)!.topicHash);
     const created = receipt.logs.find((log) => log.address === this.address && topics.includes(log.topics[0]));
-    const id = knownId ?? (created ? BigInt(created.topics[1]) : await this.currentId());
-    if (!id) throw new InterfaceError("ERR_TX_FAILED");
-    this.selectGame(id);
-    return (await this.applyReceipt(receipt)).view;
+    const current = await this.currentId();
+    const entered = knownId ?? (created ? BigInt(created.topics[1]) : current);
+    if (!current) throw new InterfaceError("ERR_TX_FAILED");
+    if (entered !== current) {
+      await this.sync(current);
+      return;
+    }
+    if (current !== this.gameId) this.selectGame(current);
+    await this.applyReceipt(receipt);
   }
 
   async move(method: "useItem" | "play", argument: number | boolean): Promise<void> {
@@ -113,14 +135,14 @@ export class DuelSession {
   async claimTimeout(gameId: bigint): Promise<void> {
     if (this.mode !== "pvp" || !this.gameId || gameId !== this.gameId) return;
     const { view, block } = await this.refresh();
-    if (view.status !== Status.Playing || view.pending || !view.deadline || view.deadline > block.timestamp) return;
+    if (view.status !== Status.Playing || view.activeSide === this.seat || view.pending || !view.deadline || view.deadline > block.timestamp) return;
     await this.settle("claimTimeout", [this.gameId], block);
   }
 
   async progress(initial = this.shown): Promise<void> {
     let view = initial;
     while (view?.status === Status.Playing && (view.pending || (this.mode === "pve" && view.activeSide === 1))) {
-      this.emit({ type: "waiting", stage: this.mode === "pve" && view.activeSide === 1 ? "entity" : "deck" });
+      this.emit({ type: "waiting", command: "settle", stage: this.mode === "pve" && view.activeSide === 1 ? "entity" : "deck" });
       if (view.pending) {
         const pending = await this.duel.getPending(this.gameId, { blockTag: this.lastBlock!.number });
         const handles = [...pending.handles] as `0x${string}`[];
@@ -166,7 +188,6 @@ export class DuelSession {
 
   private selectGame(gameId: bigint): void {
     this.gameId = gameId;
-    this.shownRolls.clear();
     this.seat = -1;
     this.reopen();
     this.decryption.reset();
@@ -194,27 +215,34 @@ export class DuelSession {
 
   private async refresh(): Promise<{ view: GameView; changed: boolean; block: Block }> {
     const block = await this.latestBlock();
+    // A lagging endpoint cannot invalidate a head it has not reached yet.
+    if (this.shown && this.lastBlock && block.number < this.lastBlock.number) {
+      return { view: this.shown, changed: false, block: this.lastBlock };
+    }
     // A matching block hash also rules out a write from another tab.
     if (this.shown && block.hash === this.lastBlock?.hash) return { view: this.shown, changed: false, block };
     const [view, canonical] = await Promise.all([this.readView(block.number), this.isCanonical(block.number, block)]);
     const changed = !canonical || !sameView(this.shown, view);
     if (!canonical) this.transactions.invalidateNonce();
     if (changed) {
-      // Replay a single foreign write when its pre-state is still the displayed desk.
       const cursor = this.lastBlock;
       if (canonical && cursor) {
-        const from = Math.max(cursor.number + 1, block.number - OBSERVED_BLOCKS + 1);
-        const logs = await this.history.logs(this.gameId, from, block.number).catch(() => []);
+        const from = cursor.number + 1;
+        const shortGap = block.number - cursor.number <= OBSERVED_BLOCKS;
+        const logs = await this.history.logs(this.gameId, from, block.number, shortGap ? undefined : ["SeedRevealed"])
+          .catch(() => undefined);
         this.emitLifecycle(view);
-        this.emitRolls(logs);
-        if (from === cursor.number + 1 && logs.length &&
-            logs.every((log) => log.transactionHash === logs[0].transactionHash)) {
+        if (logs) this.emitRolls(logs);
+        else this.restoreLatestRoll(block);
+        if (shortGap && logs?.length && logs.every((log) => log.transactionHash === logs[0].transactionHash)) {
           await this.emitUpdate(view, block.number, logs);
         } else {
-          await this.emitSnapshot(view, block.number);
+          this.emitSnapshot(view, block.number);
         }
       } else {
-        await this.emitSnapshot(view, block.number);
+        if (!canonical) this.resetRolls();
+        this.emitSnapshot(view, block.number);
+        this.restoreLatestRoll(block);
       }
     }
     this.lastBlock = block;
@@ -223,29 +251,36 @@ export class DuelSession {
 
   async applyReceipt(receipt: TransactionReceipt): Promise<{ view: GameView; changed: boolean }> {
     const number = receipt.blockNumber;
+    // Recovery may already have published the head. Recheck that head, never replay backward.
+    if (this.lastBlock && number <= this.lastBlock.number) return this.refresh();
     const header = this.provider.getBlock(number);
-    const [block, view, parent, canonical, blockLogs] = await Promise.all([
+    const first = (this.lastBlock?.number ?? number - 1) + 1;
+    const rollLogs = first < number
+      ? this.history.logs(this.gameId, first, number - 1, ["SeedRevealed"]).catch(() => undefined)
+      : [];
+    const [block, view, parent, canonical, blockLogs, earlierRolls] = await Promise.all([
       header,
       this.readView(number),
       this.shown && this.lastBlock?.number !== number - 1 ? this.readView(number - 1) : this.shown,
       this.isCanonical(number, header),
       this.history.logs(this.gameId, number, number).catch(() => undefined),
+      rollLogs,
     ]);
-    if (block?.hash !== receipt.blockHash) {
+    if (!canonical || block?.hash !== receipt.blockHash) {
       this.transactions.invalidateNonce();
       return this.refresh();
     }
-    if (!canonical) this.transactions.invalidateNonce();
     const logs = receipt.logs.filter((log) => log.address === this.address &&
       log.topics[1] && BigInt(log.topics[1]) === this.gameId);
     this.emitLifecycle(view);
-    this.emitRolls(logs);
-    const changed = !canonical || !sameView(this.shown, view);
-    if (canonical && sameView(this.shown, parent) && blockLogs?.length === logs.length &&
+    this.emitRolls([...(earlierRolls ?? []), ...(blockLogs ?? logs)]);
+    if (!earlierRolls || !blockLogs) this.restoreLatestRoll(block);
+    const changed = !sameView(this.shown, view);
+    if (sameView(this.shown, parent) && blockLogs?.length === logs.length &&
         blockLogs.every((log) => log.transactionHash === receipt.hash)) {
       await this.emitUpdate(view, number, logs);
     } else {
-      await this.emitSnapshot(view, number);
+      this.emitSnapshot(view, number);
     }
     this.lastBlock = block;
     return { view, changed };
@@ -254,39 +289,49 @@ export class DuelSession {
   private emitRolls(logs: readonly Log[]): void {
     for (const log of logs) {
       const parsed = this.duel.interface.parseLog(log);
-      const key = log.blockHash + log.transactionHash;
+      const key = `${log.blockHash}:${log.index}`;
       if (parsed?.name !== "SeedRevealed" || this.shownRolls.has(key)) continue;
       this.shownRolls.add(key);
+      if (this.lastRoll && (log.blockNumber < this.lastRoll.blockNumber ||
+          (log.blockNumber === this.lastRoll.blockNumber && log.index <= this.lastRoll.index))) continue;
+      this.lastRoll = log;
       const purpose = rollPurposes[Number(parsed.args.kind)];
       this.emit({
         type: "roll", gameId: this.gameId.toString(), mode: this.mode,
-        seed: parsed.args.seed.toString(), txHash: log.transactionHash, purpose, kind: purpose.toUpperCase(),
+        seed: parsed.args.seed.toString(), txHash: log.transactionHash, purpose,
       });
     }
   }
 
+  private restoreLatestRoll(block: Block): void {
+    const gameId = this.gameId;
+    const generation = this.rollGeneration;
+    void this.history.latestRoll(gameId, block.number).then(async (log) => {
+      if (!log || generation !== this.rollGeneration) return;
+      if ((await this.provider.getBlock(block.number))?.hash !== block.hash) return;
+      if (generation === this.rollGeneration) this.emitRolls([log]);
+    }).catch(() => { /* Fairness history is independent of the confirmed turn. */ });
+  }
+
   private async emitUpdate(view: GameView, block: number, logs: readonly Log[]): Promise<void> {
-    if (this.shown?.roundNumber && logs.length && !(view.status === Status.Finished && logs.some((log) =>
-      log.topics[0] === this.duel.interface.getEvent("TapeEjected")!.topicHash))) {
-      this.emitLifecycle(view);
-      try {
-        const events = await this.history.decode([...logs]);
-        const knowledge = await this.readTapes(view, block);
-        this.shown = view;
-        this.emitState(view, events, knowledge, null);
-        return;
-      } catch {
-        // The confirmed state remains usable if an animation cannot be decoded.
-      }
+    // Ejection colors require the relayer. Restore them separately to keep the turn usable.
+    if (this.shown?.roundNumber && logs.length && !logs.some((log) =>
+      log.topics[0] === this.duel.interface.getEvent("TapeEjected")!.topicHash)) {
+      const events = await this.history.decode([...logs]);
+      this.shown = view;
+      this.emitState(view, events, [], null);
+      this.restoreLabels(this.gameId, view, block, ++this.snapshotVersion);
+    } else {
+      this.emitSnapshot(view, block);
     }
-    await this.emitSnapshot(view, block);
   }
 
   private emitLifecycle(view: GameView): void {
     this.seat = view.owner.indexOf(this.owner);
     if (this.seat === -1) return;
     const gameId = this.gameId.toString();
-    if (this.mode === "pvp") {
+    if (this.mode === "pvp" && (view.status === Status.Waiting ||
+        view.status === Status.Playing || view.status === Status.Cancelled)) {
       let status = "playable";
       if (view.status === Status.Waiting) status = "waiting";
       if (view.pending === Pending.Start) status = "verifying";
@@ -295,6 +340,7 @@ export class DuelSession {
       if (this.queueKey !== key) {
         this.queueKey = key;
         this.emit({ type: "queue", gameId, tier: view.tier, private: view.privateGame, status });
+        if (status === "refunded") this.refunded();
       }
     }
     if (!view.roundNumber || view.status === Status.Cancelled) {
@@ -303,12 +349,13 @@ export class DuelSession {
     }
     const opponent = view.owner[1 - this.seat];
     const sessionReady = view.session[this.seat] === this.burner.address;
-    const key = [gameId, this.seat, opponent, sessionReady].join(":");
+    const terminal = view.status === Status.Finished || view.status === Status.Abandoned;
+    const key = [gameId, this.seat, opponent, sessionReady, terminal].join(":");
     if (this.matchKey !== key) {
       this.matchKey = key;
       this.emit({
         type: "match", gameId, mode: this.mode, seat: this.seat, opponent: opponent === ZeroAddress ? null : opponent,
-        tier: this.mode === "pvp" ? view.tier : null, sessionReady,
+        tier: this.mode === "pvp" ? view.tier : null, sessionReady, terminal,
       });
     }
     this.emitClock(view, gameId);
@@ -329,44 +376,36 @@ export class DuelSession {
     if (view.status === Status.Finished || (this.mode === "pve" && view.roundNumber === 1)) this.revealAmounts(this, view);
   }
 
-  private async emitSnapshot(view: GameView, block: number): Promise<void> {
+  private emitSnapshot(view: GameView, block: number): void {
     this.shown = view;
-    const gameId = this.gameId.toString();
     this.emitLifecycle(view);
     this.emitState(view, [], [], []);
+    this.spentRestoreRound = view.head ? view.roundNumber : undefined;
     this.restoreLabels(this.gameId, view, block, ++this.snapshotVersion);
-    if (view.status === Status.Playing && !view.pending) {
-      try {
-        const knowledge = await this.readTapes(view, block);
-        if (knowledge.length) this.emit({ type: "knowledge", mode: this.mode, gameId, round: view.roundNumber, knowledge });
-      } catch (error) {
-        this.lastBlock = undefined;
-        this.shown = undefined;
-        throw error;
-      }
-    }
   }
 
   private restoreLabels(gameId: bigint, view: GameView, block: number, version: number): void {
+    if (this.seat === -1 || !view.roundNumber) return;
     const round = view.roundNumber;
-    const isCurrent = () => this.snapshotVersion === version && this.shown?.roundNumber === round;
-    // Snapshot history must never hold the action lock or share its worker.
+    const isCurrent = () => this.gameId === gameId && this.snapshotVersion === version && this.shown?.roundNumber === round;
+    // Labels are optional and use a separate worker so a relayer outage cannot block a turn.
     this.restoring = this.restoring.then(async () => {
       if (!isCurrent()) return;
       const identity = { mode: this.mode, gameId: gameId.toString(), round };
-      if (view.head) {
-        try {
-          const spent = await this.history.spent(gameId, view, block, this.restoration);
-          if (isCurrent()) this.emit({ type: "spent", ...identity, spent });
-        } catch {
-          // Spent labels are optional when historical RPC or the relayer is down.
-        }
-      }
-      if (view.status === Status.Finished && isCurrent()) {
+      try {
         const knowledge = await this.readTapes(view, block, this.restoration, gameId);
         if (knowledge.length && isCurrent()) this.emit({ type: "knowledge", ...identity, knowledge });
+      } catch {
+        // Keep the confirmed view when private labels cannot be read.
       }
-    }).catch(() => { /* The publicly confirmed verdict remains usable. */ });
+      if (this.spentRestoreRound === round && view.head && isCurrent()) {
+        const spent = await this.history.spent(gameId, view, block, this.restoration);
+        if (isCurrent()) {
+          this.spentRestoreRound = undefined;
+          this.emit({ type: "spent", ...identity, spent });
+        }
+      }
+    }).catch(() => { /* The public turn remains usable. */ });
   }
 
   private async readTapes(

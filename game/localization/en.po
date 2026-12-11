@@ -104,3 +104,22 @@ msgstr "Monitoring headphones"
 
 msgid "ERR_BROWSER"
 msgstr "Open the game in a secure browser tab."
+
+# bridge
+msgid "ERR_OPERATOR"
+msgstr "Approve CHIP for this game, then retry."
+
+msgid "ERR_SESSION_KEY"
+msgstr "Open the browser that started this game to take your turn."
+
+msgid "ERR_INPUT"
+msgstr "Check the amount or game reference and try again."
+
+msgid "ERR_BUSY"
+msgstr "Another action is in progress. Try again when it finishes."
+
+msgid "ERR_WALLET_CHANGED"
+msgstr "The wallet changed. Check your desk and try again."
+
+msgid "ERR_WALLET_PENDING"
+msgstr "Check the pending request in your wallet before trying again."

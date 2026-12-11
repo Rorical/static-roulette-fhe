@@ -18,6 +18,11 @@ function decimal(value: string | number, maximum: bigint, minimum = 0n): bigint 
   return input;
 }
 
+function gameReference(id: string): bigint {
+  if (typeof id !== "string") throw new InterfaceError("ERR_INPUT");
+  return decimal(id, MAX_GAME_ID, 1n);
+}
+
 export function createBridge() {
   const messages: string[] = [];
   let session: ChainSession | undefined;
@@ -33,10 +38,10 @@ export function createBridge() {
   let inviteId = "";
   if (invite !== null) {
     try {
-      inviteId = decimal(invite, MAX_GAME_ID, 1n).toString();
+      inviteId = gameReference(invite).toString();
       emit({ type: "invite", gameId: inviteId });
     } catch {
-      emit({ type: "error", message: "ERR_INPUT", needsFunds: false });
+      emit({ type: "error", command: "invite", message: "ERR_INPUT", needsFunds: false });
     }
   }
 
@@ -67,39 +72,77 @@ export function createBridge() {
       console.warn("Static Roulette", command, code ??
         (error instanceof Error ? error.name : "UnknownError"));
     }
+    if (message === "ERR_WALLET_PENDING") session?.publishWalletRequest();
     emit({ type: "error", command, message, needsFunds });
   }
 
-  function run(command: string, execute: (chain: ChainSession) => Promise<void>): void {
-    if (commandRunning) return;
+  function run(command: string, execute: (chain: ChainSession) => Promise<void> | void, resumeMode?: Mode): void {
+    if (commandRunning) {
+      report(command, new InterfaceError("ERR_BUSY"));
+      return;
+    }
     commandRunning = true;
     const displayedView = session?.displayedView;
-    emit({ type: "waiting", stage: command === "fund" ? "fund" : "deck" });
+    const ownerAtDispatch = session?.walletAddress;
+    const generationAtDispatch = session?.walletGeneration;
+    const accountBound = command !== "connectWallet" && command !== "resume";
+    emit({ type: "waiting", command, stage: command === "fund" ? "fund" : "deck" });
 
     void (async () => {
       await background;
       const chain = getSession();
       if (!navigator.locks) throw new InterfaceError("ERR_BROWSER");
       if (command === "resume") {
+        if (resumeMode !== undefined && resumeMode !== "pve" && resumeMode !== "pvp") {
+          throw new InterfaceError("ERR_INPUT");
+        }
         await chain.connect(false);
-        // An unresolved write must not block a confirmed read-only snapshot.
-        await chain.resume(undefined, false);
+        // Present the requested desk independently of the pending-write journal.
+        await chain.resume(resumeMode, false);
+        const generation = chain.walletGeneration;
+        await navigator.locks.request(LOCK, { ifAvailable: true }, async (lock) => {
+          if (!lock) {
+            chain.publishWalletRequest();
+            return;
+          }
+          try {
+            await chain.connect(false);
+            if (chain.walletGeneration !== generation) throw new InterfaceError("ERR_WALLET_CHANGED");
+            await chain.prepare();
+            await chain.resume(resumeMode);
+          } catch (error) {
+            report("recover", error);
+          }
+        });
+        return;
       }
       await navigator.locks.request(LOCK, async () => {
-        const prompt = command === "connectWallet" || command === "fund";
-        await chain.connect(prompt);
+        await chain.connect(command === "connectWallet");
+        if (accountBound) {
+          if (!ownerAtDispatch) throw new InterfaceError("ERR_NO_WALLET");
+          if (chain.walletAddress !== ownerAtDispatch || chain.walletGeneration !== generationAtDispatch) {
+            throw new InterfaceError("ERR_WALLET_CHANGED");
+          }
+        }
         walletChanged = false;
-        if (command !== "loadLeaderboard" && await chain.prepare()) return;
-        // A queued click belongs to the desk that was visible before the observer ran.
-        if ((command === "play" || command === "useItem") && chain.displayedView !== displayedView) return;
+        const walletRecovery = command === "recoverWalletRequest" || command === "abandonWalletRequest";
+        if (!walletRecovery && await chain.prepare()) {
+          if (command !== "connectWallet") throw new InterfaceError("ERR_BUSY");
+        }
+        if ((command === "play" || command === "useItem") && chain.displayedView !== displayedView) {
+          throw new InterfaceError("ERR_BUSY");
+        }
         await execute(chain);
+        if (accountBound && chain.walletGeneration !== generationAtDispatch) throw new InterfaceError("ERR_WALLET_CHANGED");
       });
-    })().then(() => emit({ type: "idle" })).catch((error: unknown) => report(command, error))
+    })().then(() => emit({ type: "idle", command })).catch((error: unknown) => report(command, error))
       .finally(() => { commandRunning = false; });
   }
 
   const onWalletChange = () => {
-    messages.length = 0;
+    // Keep completions already queued for the UI while dropping the previous owner's data.
+    const completions = messages.filter((packet) => ["error", "idle", "invite", "inviteCopied"].includes(JSON.parse(packet).type));
+    messages.splice(0, messages.length, ...completions);
     session?.invalidateWallet();
     walletChanged = true;
   };
@@ -117,7 +160,7 @@ export function createBridge() {
         await chain.connect(false);
         await chain.resume(undefined, false);
       }
-      if (await chain.observe()) emit({ type: "idle" });
+      if (await chain.observe()) emit({ type: "idle", command: "observe" });
     }).then(() => {}).catch((error: unknown) => report("observe", error)).finally(() => { background = undefined; });
   }, 1_500);
 
@@ -129,27 +172,41 @@ export function createBridge() {
       return chain.approveOperator(mode, approved);
     }),
     revealBalance: () => run("revealBalance", (chain) => chain.revealBalance()),
-    startPve: (amount: string) => run("startPve", (chain) => chain.startPve(decimal(amount, MAX_STAKE_INPUT))),
-    startGame: () => run("startGame", (chain) => chain.startPve(0n, false)),
+    startPve: (amount: string, replacementId?: string) => run("startPve", (chain) =>
+      chain.startPve(decimal(amount, MAX_STAKE_INPUT),
+        replacementId === undefined ? undefined : gameReference(replacementId))),
+    startGame: () => run("startGame", (chain) => chain.startPve(0n)),
     enterQueue: (tier: number) => run("enterQueue", (chain) => chain.arenaEntry("enterQueue", Number(decimal(tier, 3n)))),
-    cancelQueue: (id?: string) => run("cancelQueue", (chain) => chain.cancelQueue(id === undefined ? undefined : decimal(id, MAX_GAME_ID, 1n))),
+    cancelQueue: (id: string) => run("cancelQueue", (chain) => chain.cancelQueue(gameReference(id))),
     createPrivate: (tier: number) => run("createPrivate", (chain) => chain.arenaEntry("createPrivate", Number(decimal(tier, 3n)))),
     joinPrivate: (id: string) => run("joinPrivate", (chain) => chain.arenaEntry("joinPrivate", decimal(id, MAX_GAME_ID, 1n))),
-    claimTimeout: (id?: string) => run("claimTimeout", (chain) => chain.claimTimeout(id === undefined ? undefined : decimal(id, MAX_GAME_ID, 1n))),
-    loadLeaderboard: (offset: number, limit: number, mode?: Mode) => run("loadLeaderboard", (chain) => {
-      const max = BigInt(Number.MAX_SAFE_INTEGER);
-      return chain.loadLeaderboard(Number(decimal(offset, max)), Number(decimal(limit, max)), mode);
+    claimTimeout: (id: string) => run("claimTimeout", (chain) => chain.claimTimeout(gameReference(id))),
+    loadLeaderboard: (offset: number, limit: number, mode: Mode = "pvp") => {
+      void (async () => {
+        if (mode !== "pve" && mode !== "pvp") throw new InterfaceError("ERR_INPUT");
+        const max = BigInt(Number.MAX_SAFE_INTEGER);
+        await getSession().loadLeaderboard(Number(decimal(offset, max)), Number(decimal(limit, max)), mode);
+        emit({ type: "idle", command: "loadLeaderboard" });
+      })().catch((error: unknown) => report("loadLeaderboard", error));
+    },
+    resume: (mode?: Mode) => run("resume", () => {}, mode),
+    recoverWalletRequest: (id: string, hash: string) => run("recoverWalletRequest", (chain) => {
+      if (!/^0x[0-9a-f]{64}$/i.test(hash)) throw new InterfaceError("ERR_INPUT");
+      return chain.recoverWalletRequest(id, hash);
     }),
-    resume: (mode?: Mode) => run("resume", (chain) => chain.resume(mode)),
+    abandonWalletRequest: (id: string) => run("abandonWalletRequest", (chain) => chain.abandonWalletRequest(id)),
     fund: () => run("fund", (chain) => chain.fund()),
     useItem: (item: number) => run("useItem", (chain) => chain.move("useItem", Number(decimal(item, 7n)))),
-    play: (toSpeaker: boolean) => run("play", (chain) => chain.move("play", toSpeaker)),
+    play: (toSpeaker: boolean) => run("play", (chain) => {
+      if (typeof toSpeaker !== "boolean") throw new InterfaceError("ERR_INPUT");
+      return chain.move("play", toSpeaker);
+    }),
     inviteGameId: () => inviteId,
     inviteBaseUrl: () => base.href,
     copyInvite: (id: string) => {
       const task = async () => {
         const url = new URL(base);
-        const gameId = decimal(id, MAX_GAME_ID, 1n).toString();
+        const gameId = gameReference(id).toString();
         url.searchParams.set("game", gameId);
         await navigator.clipboard.writeText(url.href);
         emit({ type: "inviteCopied", gameId, url: url.href });

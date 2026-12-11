@@ -66,6 +66,8 @@ export class Decryption {
     return this.call("initialize", { rpc: this.rpc, contracts: this.contracts, player: this.player });
   }
 
+  get expiresAt(): number | undefined { return this.session?.expires; }
+
   get authorized(): boolean {
     return this.session !== undefined && Date.now() < this.session.expires;
   }

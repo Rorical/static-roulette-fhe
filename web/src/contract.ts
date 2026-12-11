@@ -31,7 +31,7 @@ export const duelAbi = [
 
 export const pveAbi = [
   ...duelAbi,
-  "function startGame(bytes32 stake, bytes inputProof, address session) returns (uint256 gameId)",
+  "function startGame(bytes32 stake, bytes inputProof, address session, uint256 expectedPrevious) returns (uint256 gameId)",
   "function advanceEntity(uint256 gameId)",
   "event GameAbandoned(uint256 indexed gameId)",
 ];

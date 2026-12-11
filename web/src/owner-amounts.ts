@@ -20,6 +20,7 @@ export class OwnerAmounts {
   }
 
   get authorized(): boolean { return this.decryption.authorized; }
+  get expiresAt(): number | undefined { return this.decryption.expiresAt; }
 
   get chipBalance(): string | null {
     return this.authorized ? this.balance : null;

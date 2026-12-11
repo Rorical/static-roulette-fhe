@@ -37,6 +37,9 @@ interface Player {
   mode?: Mode;
   balance?: bigint;
   needsTopUp: boolean;
+  balanceCheckedAt?: number;
+  fundingSeed?: string;
+  expiryTimer?: ReturnType<typeof setTimeout>;
   operator: { pve: boolean; arena: boolean };
 }
 
@@ -60,6 +63,9 @@ export class ChainSession {
     this.leaderboard = new Contract(addresses.leaderboard, leaderboardAbi, this.provider);
   }
 
+  get walletGeneration(): number { return this.generation; }
+  get walletAddress(): string | undefined { return this.player?.wallet.address; }
+
   get displayedView(): GameView | undefined {
     return this.player && this.selected(this.player)?.view;
   }
@@ -74,10 +80,11 @@ export class ChainSession {
     if (!player) return;
     this.player = undefined;
     for (const game of Object.values(player.games)) game.dispose();
+    clearTimeout(player.expiryTimer);
     player.amounts.dispose();
     this.emitWallet();
     this.emit({ type: "session", funded: false, hasGame: false });
-    this.emit({ type: "clock", deadline: null });
+    this.emit({ type: "deskReset" });
   }
 
   private async configure(): Promise<void> {
@@ -105,12 +112,12 @@ export class ChainSession {
     if (legacyKey && !legacyOwner) localStorage.setItem(LEGACY_BURNER + ":owner", address);
     const journal = new TransactionJournal(this.provider, key + ":pending:" + burner.address);
     const legacy = legacyKey ? new TransactionJournal(this.provider, LEGACY_BURNER + ":pending:" + burner.address) : undefined;
-    const wallet = new MainWallet(address, injected, journal);
+    const generation = this.generation;
+    const wallet = new MainWallet(address, injected, journal, () => generation === this.generation);
     const transactions = new BurnerTransactions(this.provider, burner, journal);
     const amounts = new OwnerAmounts(this.rpc, this.chip, address, wallet, [
       this.addresses.chip, this.addresses.pve, this.addresses.arena,
     ]);
-    const generation = this.generation;
     const game = (mode: Mode, contract: string, abi: string[]) => new DuelSession(
       this.rpc, this.provider, new Contract(contract, abi, burner), contract, mode, address, burner, transactions,
       (message) => {
@@ -118,6 +125,7 @@ export class ChainSession {
       },
       (duel, view) => { void this.revealGame(duel, view).catch(() => {}); },
       () => generation === this.generation,
+      () => { if (this.player?.mode === mode && generation === this.generation) this.updateBalance(this.player); },
     );
     this.player = {
       key, burner, journal, legacy, wallet, transactions, amounts,
@@ -130,9 +138,9 @@ export class ChainSession {
     await this.configure();
     const player = this.player;
     if (!player) return false;
-    const journal = player.legacy?.read() ? player.legacy : player.journal;
-    const pending = journal.read();
+    const { journal, pending } = this.pendingWrite(player);
     if (!pending) return false;
+    if (!pending.hash) throw new InterfaceError("ERR_WALLET_PENDING");
     await this.readSession(player);
     const receipt = await journal.recover(pending);
     if (pending.signed) player.transactions.invalidateNonce();
@@ -143,19 +151,51 @@ export class ChainSession {
     if (receipt?.status !== 1 && !this.superseded(player, pending)) {
       throw new InterfaceError("ERR_TX_FAILED");
     }
-    if (this.funded(player)) await this.selected(player)?.progress();
+    if (this.selected(player)?.view?.status !== Status.Finished) this.updateBalance(player);
     return true;
   }
 
   private async recoverGame(player: Player, pending: PendingTransaction, receipt: TransactionReceipt | null) {
     if (receipt?.status !== 1 || !pending.game) return;
-    const game = pending.game.contract === this.addresses.pve ? player.games.pve : player.games.pvp;
+    const contract = pending.game.contract;
+    const game = Object.values(player.games).find(({ address }) => address === contract);
+    if (!game || this.selected(player) !== game) return;
     if (["startGame", "enterQueue", "createPrivate", "joinPrivate"].includes(pending.intent)) {
-      this.select(player, game.mode);
       await game.afterEntry(receipt, pending.intent === "joinPrivate" ? BigInt(pending.game.id) : undefined);
     } else if (game.id === BigInt(pending.game.id)) {
       await game.applyReceipt(receipt);
     }
+  }
+
+  private pendingWrite(player: Player) {
+    const journal = player.legacy?.read() ? player.legacy : player.journal;
+    return { journal, pending: journal.read() };
+  }
+
+  private requestId(pending: PendingTransaction): string {
+    return pending.walletRequest?.id ?? `legacy:${pending.sender}:${pending.unseenSince ?? 0}`;
+  }
+
+  publishWalletRequest(): void {
+    if (!this.player) return;
+    const { pending } = this.pendingWrite(this.player);
+    if (pending && !pending.hash) {
+      this.emit({ type: "walletRequest", id: this.requestId(pending), intent: pending.intent,
+        canIdentify: !!pending.walletRequest });
+    }
+  }
+
+  async recoverWalletRequest(id: string, hash: string): Promise<void> {
+    const { journal } = this.pendingWrite(this.owner());
+    await journal.identifyWalletRequest(id, hash);
+    if (!await this.prepare()) throw new InterfaceError("ERR_TX_PENDING");
+  }
+
+  abandonWalletRequest(id: string): void {
+    const { journal, pending } = this.pendingWrite(this.owner());
+    if (!pending || pending.hash || this.requestId(pending) !== id) throw new InterfaceError("ERR_INPUT");
+    journal.discard();
+    this.emitWallet();
   }
 
   private superseded(player: Player, pending: PendingTransaction): boolean {
@@ -183,8 +223,15 @@ export class ChainSession {
     if (!player || !this.observing) return;
     const game = player.games.pvp;
     await game.sync(await game.currentId());
-    if (!game.view?.pending || !this.funded(player)) return;
-    if (!(await this.prepare())) await game.progress();
+    const seed = game.view?.pending ? game.view.pendingSeed : undefined;
+    const newPending = seed !== undefined && seed !== player.fundingSeed;
+    if (!this.funded(player) && (newPending || Date.now() - (player.balanceCheckedAt ?? 0) >= 6_000)) {
+      await this.readSession(player);
+    }
+    player.fundingSeed = seed;
+    if (this.player !== player || !game.view?.pending || !this.funded(player)) return;
+    await this.prepare();
+    await game.progress();
     return true;
   }
 
@@ -199,6 +246,7 @@ export class ChainSession {
     if (!player.mode) {
       const saved = localStorage.getItem(player.key + ":mode");
       const arenaStatus = arenaId ? Number((await games.pvp.duel.getGame(arenaId)).status) : Status.None;
+      if (this.player !== player) return;
       const showArena = arenaId && (saved === "pvp" || !pveId ||
         arenaStatus === Status.Waiting || arenaStatus === Status.Playing);
       this.select(player, showArena ? "pvp" : "pve");
@@ -207,9 +255,10 @@ export class ChainSession {
     const id = game.mode === "pve" ? pveId : arenaId;
     if (player.balance === undefined || balance > player.balance) player.needsTopUp = false;
     player.balance = balance;
+    player.balanceCheckedAt = Date.now();
     player.operator = { pve, arena };
     this.emitWallet();
-    this.emit({ type: "session", funded: this.funded(player), hasGame: Boolean(id || game.id) });
+    this.emit({ type: "session", funded: this.funded(player), hasGame: Boolean(id) });
     if (this.funded(player) && (id || game.id)) game.warm();
     await game.sync(id);
     return game;
@@ -221,7 +270,6 @@ export class ChainSession {
 
   private select(player: Player, mode: Mode): void {
     if (player.mode !== mode) {
-      if (mode === "pve" && player.mode === "pvp") this.emit({ type: "clock", deadline: null });
       player.mode = mode;
       player.games[mode].reopen();
       localStorage.setItem(player.key + ":mode", mode);
@@ -267,6 +315,7 @@ export class ChainSession {
     const player = this.owner();
     await this.ownerCall(player, this.chip, "faucet", []);
     this.updateBalance(player);
+    this.emitWallet();
   }
 
   async approveOperator(mode: "pve" | "arena", approved = true): Promise<void> {
@@ -280,12 +329,13 @@ export class ChainSession {
     await this.readSession(player);
   }
 
-  async startPve(amount: bigint, allowAbandon = true): Promise<void> {
+  async startPve(amount: bigint, replacementId?: bigint): Promise<void> {
     const player = this.owner();
     const game = player.games.pve;
     const expected = game.id;
     const current = await game.currentId();
-    if (current !== expected || (!allowAbandon && game.view?.status === Status.Playing)) {
+    if (current !== expected || (replacementId !== undefined && replacementId !== expected) ||
+        (game.view?.status === Status.Playing && replacementId !== expected)) {
       await this.resume("pve");
       return;
     }
@@ -296,7 +346,7 @@ export class ChainSession {
       await this.resume("pve");
       return;
     }
-    await this.enter(player, game, "startGame", [handle, proof, player.burner.address]);
+    await this.enter(player, game, "startGame", [handle, proof, player.burner.address, expected]);
   }
 
   async arenaEntry(intent: "enterQueue" | "createPrivate" | "joinPrivate", input: number | bigint): Promise<void> {
@@ -326,10 +376,10 @@ export class ChainSession {
         contract: game.address, id: (id ?? game.id).toString(),
       });
     } catch (error) {
-      if (intent === "startGame" || !(error instanceof InterfaceError) || error.message !== "ERR_TX_FAILED") throw error;
+      if (!(error instanceof InterfaceError) || error.message !== "ERR_TX_FAILED") throw error;
       const current = await game.currentId();
       if (!current || current === game.id) throw error;
-      await this.resume("pvp");
+      await this.resume(game.mode);
       return;
     }
     if (this.player !== player) return;
@@ -339,10 +389,9 @@ export class ChainSession {
     if (this.funded(player)) await game.progress();
   }
 
-  async cancelQueue(gameId?: bigint): Promise<void> {
+  async cancelQueue(id: bigint): Promise<void> {
     const player = this.owner();
     const game = player.games.pvp;
-    const id = gameId ?? game.id;
     if (!id || id !== game.id) return;
     const view = await game.sync(await game.currentId());
     if (game.id !== id || view?.status !== Status.Waiting) {
@@ -362,9 +411,9 @@ export class ChainSession {
     this.updateBalance(player);
   }
 
-  async claimTimeout(gameId?: bigint): Promise<void> {
+  async claimTimeout(gameId: bigint): Promise<void> {
     const game = this.owner().games.pvp;
-    await game.claimTimeout(gameId ?? game.id);
+    await game.claimTimeout(gameId);
   }
 
   async move(method: "play" | "useItem", argument: number | boolean): Promise<void> {
@@ -372,6 +421,7 @@ export class ChainSession {
     const game = this.selected(player);
     if (!game) throw new InterfaceError("ERR_NO_GAME");
     await game.move(method, argument);
+    if (game.view?.status === Status.Abandoned && game.mode === "pve") await this.resume("pve");
   }
 
   private async requireOperator(player: Player, mode: "pve" | "arena"): Promise<void> {
@@ -403,8 +453,40 @@ export class ChainSession {
   }
 
   private async refreshBalance(player: Player, authorize: boolean): Promise<void> {
-    await player.amounts.revealBalance(authorize);
-    if (this.player === player) this.emitWallet();
+    try {
+      await player.amounts.revealBalance(authorize);
+    } catch (error) {
+      if (this.player === player) this.sealGameAmounts(player);
+      throw error;
+    } finally {
+      if (this.player === player) {
+        this.emitWallet();
+        this.scheduleExpiry(player);
+      }
+    }
+  }
+
+  private scheduleExpiry(player: Player): void {
+    clearTimeout(player.expiryTimer);
+    const expires = player.amounts.expiresAt;
+    if (expires === undefined) return;
+    player.expiryTimer = setTimeout(() => {
+      if (this.player !== player) return;
+      this.emitWallet();
+      this.sealGameAmounts(player);
+    }, Math.max(0, expires - Date.now()));
+  }
+
+  private sealGameAmounts(player: Player): void {
+    const game = this.selected(player);
+    const view = game?.view;
+    if (!game || !view) return;
+    const identity = { mode: game.mode, gameId: game.id.toString() };
+    if (game.mode === "pve") this.emit({ type: "stake", ...identity, amount: null });
+    if (view.status === Status.Finished) {
+      const won = view.owner[view.winner] === player.wallet.address;
+      this.emit({ type: "payout", ...identity, won, amount: null });
+    }
   }
 
   private async revealGame(game: DuelSession, view: GameView, explicit = false): Promise<void> {
@@ -416,17 +498,28 @@ export class ChainSession {
       const won = view.owner[view.winner] === player.wallet.address;
       this.emit({ type: "payout", gameId: id.toString(), mode: game.mode, won, amount: null });
     }
-    const messages = await player.amounts.revealGame(game, view);
-    if (this.player !== player || this.selected(player) !== game || game.id !== id) return;
-    for (const message of messages) this.emit(message);
-    if (finished && !explicit) this.updateBalance(player);
+    const isCurrent = () => this.player === player && this.selected(player) === game && game.id === id;
+    try {
+      const messages = await player.amounts.revealGame(game, view);
+      if (!isCurrent() || !player.amounts.authorized) return;
+      for (const message of messages) this.emit(message);
+      if (finished && !explicit) this.updateBalance(player);
+    } catch (error) {
+      if (isCurrent()) {
+        this.emitWallet();
+        this.sealGameAmounts(player);
+      }
+      throw error;
+    }
   }
 
   async loadLeaderboard(offset: number, limit: number, mode: Mode = "pvp"): Promise<void> {
+    await this.configure();
     const block = await this.provider.getBlock("latest");
     if (!block) throw new InterfaceError("ERR_CHAIN");
     const player = this.player;
-    const page = await leaderboardPage(this.leaderboard, block.number, player?.wallet.address, offset, limit);
-    if (this.player === player) this.emit({ type: "leaderboard", mode, ...page });
+    const page = await leaderboardPage(this.leaderboard, block.number, player?.wallet.address, offset, limit, mode);
+    if (this.player !== player) throw new InterfaceError("ERR_WALLET_CHANGED");
+    this.emit({ type: "leaderboard", mode, ...page });
   }
 }
